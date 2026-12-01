@@ -6,6 +6,7 @@ const fs = require('fs');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 const { initBrowser, closeBrowser } = require('./utils/browser');
+const { startKeepAlive } = require('./utils/keepAlive');
 const apiRoutes = require('./routes/apiRoutes');
 
 const app = express();
@@ -40,16 +41,20 @@ app.use((req, res, next) => {
   next();
 });
 
-// Close Puppeteer browser on process shutdown
-process.on('SIGINT', async () => {
-  await closeBrowser();
-  process.exit();
-});
+let keepAliveTask = null;
 
-process.on('SIGTERM', async () => {
+async function shutdown() {
+  if (keepAliveTask) {
+    keepAliveTask.destroy();
+    keepAliveTask = null;
+  }
   await closeBrowser();
   process.exit();
-});
+}
+
+// Close scheduled tasks & Puppeteer browser on process shutdown
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
 
 const PORT = process.env.PORT || 5000;
 
@@ -63,6 +68,8 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log('\nAI & Analysis capabilities:');
   console.log('✓ On-Device NLP Engine (Natural + AFINN Lexicon)');
   console.log('------------------------------------------------');
+
+  keepAliveTask = startKeepAlive();
 
   // Initialize Puppeteer asynchronously in the background without blocking HTTP listener
   // Puppeteer init skipped for stability

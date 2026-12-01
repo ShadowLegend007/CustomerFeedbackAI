@@ -16,6 +16,7 @@ const {
   parseFlipkartReviewsFromHtml,
 } = require('../services/scraperService');
 const { buildAnalysisResponse, analyzeCustomerFeedbackML } = require('../services/aiService');
+const { resolveKeepAliveUrl, pingKeepAlive, startKeepAlive } = require('../utils/keepAlive');
 
 const REGRESSION_SNIPPETS = [
   'iPhone has evolved to include the first foldable iPhone with a dual-display system. When open, iPhone Duo features the largest, …',
@@ -457,4 +458,25 @@ test('parses Amazon <li data-hook="review">, Flipkart Certified Buyer with city,
     ),
     'blocked'
   );
+});
+
+test('keepAlive resolves Render health URL, skips when unset, and schedules/destroys node-cron cleanly', async () => {
+  assert.equal(resolveKeepAliveUrl(''), null);
+  assert.equal(resolveKeepAliveUrl('https://neuraglance.onrender.com/'), 'https://neuraglance.onrender.com/api/health');
+  assert.equal(resolveKeepAliveUrl('https://neuraglance.onrender.com/api/health'), 'https://neuraglance.onrender.com/api/health');
+
+  assert.equal(startKeepAlive({ url: '' }), null);
+
+  let requestedUrl = null;
+  await pingKeepAlive('https://neuraglance.onrender.com/api/health', {
+    get: async (url) => {
+      requestedUrl = url;
+      return { status: 200 };
+    },
+  });
+  assert.equal(requestedUrl, 'https://neuraglance.onrender.com/api/health');
+
+  const task = startKeepAlive({ url: 'https://neuraglance.onrender.com' });
+  assert.ok(task && typeof task.destroy === 'function');
+  task.destroy();
 });

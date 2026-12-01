@@ -111,13 +111,9 @@ export default function HomePage({ onNavigate }) {
               </div>
             </div>
 
-            <div className="flex flex-col gap-space-md items-start w-full">
-              <div className="w-full border border-outline-variant bg-surface p-1.5">
-                <div className="flex justify-between font-label-sm text-[8px] text-outline uppercase mb-1">
-                  <span>LIVE SIGNAL</span>
-                  <span className="text-[#1F6B45] font-bold">ACTIVE</span>
-                </div>
-                <LiveSparkline className="h-14" showArea={true} />
+            <div className="flex flex-col gap-space-lg items-start w-full">
+              <div className="h-28 w-full flex items-end">
+                <LiveSparkline className="h-16" />
               </div>
               <div className="font-label-md text-label-md uppercase tracking-wider text-primary [writing-mode:vertical-rl] rotate-180 flex items-center gap-2">
                 <span className="w-1.5 h-6 bg-secondary-container border border-primary" aria-hidden="true" />
