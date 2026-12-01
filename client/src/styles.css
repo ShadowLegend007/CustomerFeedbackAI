@@ -424,17 +424,6 @@ body,
   }
 }
 
-/* Quarantined editorial / non-customer background hatching */
-.dossier-crosshatch {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    #f8f3e7,
-    #f8f3e7 8px,
-    #ede8dc 8px,
-    #ede8dc 16px
-  );
-}
-
 /* Responsive container-query stacked ledger table for narrow viewports */
 .dossier-table-scroll {
   container-type: inline-size;

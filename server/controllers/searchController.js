@@ -117,7 +117,6 @@ async function searchProduct(req, res) {
     const prelimPayload = buildAnalysisResponse({
       name: productName,
       rawReviews,
-      editorialOpinions: [],
       sources: [],
       extraSkippedNonEnglish,
     });

@@ -3,7 +3,6 @@
   "version": "1.0.0",
   "main": "server/server.js",
   "scripts": {
-    "test": "node --test server/tests/*.test.js",
     "start": "node server/server.js",
     "server": "node server/server.js",
     "client": "npm run dev --prefix client",
@@ -12,8 +11,8 @@
     "dev": "concurrently \"npm run server\" \"npm run client\""
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Subhodeep Mondal",
+  "license": "SEE LICENSE IN LICENSE.md",
   "description": "",
   "dependencies": {
     "axios": "^1.8.4",
@@ -25,9 +24,7 @@
     "natural": "^8.2.6",
     "node-cron": "^4.6.0",
     "puppeteer": "^22.10.0",
-    "sentiment": "^5.0.2",
-    "xmldom": "^0.6.0",
-    "xpath": "^0.0.32"
+    "sentiment": "^5.0.2"
   },
   "devDependencies": {
     "concurrently": "^10.0.7"

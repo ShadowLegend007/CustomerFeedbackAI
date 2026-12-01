@@ -12,7 +12,6 @@ function buildAnalysisResponse({
   name,
   url,
   rawReviews = [],
-  editorialOpinions = [],
   sources = [],
   extraSkippedNonEnglish = 0,
 }) {
@@ -41,13 +40,11 @@ function buildAnalysisResponse({
     reviews: verifiedReviews,
     platformCounts,
     sources,
-    editorialOpinions: Array.isArray(editorialOpinions) ? editorialOpinions : [],
     analysis,
   };
 }
 
 module.exports = {
-  analyzeReviewsWithNLP: analyzeCustomerFeedbackML,
   analyzeCustomerFeedbackML,
   buildAnalysisResponse,
   getMinVerifiedReviews,

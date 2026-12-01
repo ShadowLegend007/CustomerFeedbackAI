@@ -55,7 +55,6 @@ async function analyzeUrl(req, res) {
     }
 
     let rawReviews = [];
-    let editorialOpinions = [];
     let productName = 'Unknown Product';
 
     if (hostname.includes('amazon')) {
@@ -84,7 +83,6 @@ async function analyzeUrl(req, res) {
       name: productName,
       url: cleanUrl,
       rawReviews,
-      editorialOpinions,
       sources: [],
     });
 

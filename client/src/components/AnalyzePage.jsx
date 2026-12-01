@@ -168,7 +168,7 @@ export default function AnalyzePage() {
   // Derived dossier state
   const analysis = analysisData?.analysis;
   const reviews = analysisData?.reviews || [];
-  const sources = (analysisData?.sources || []).filter((src) => src.linkType !== 'editorial');
+  const sources = analysisData?.sources || [];
 
   const isInsufficientReviews =
     analysisData?.status === 'insufficient_reviews' ||

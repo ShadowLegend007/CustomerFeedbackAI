@@ -80,11 +80,6 @@ async function ensureBrowser() {
   return launchPromise;
 }
 
-async function initBrowser() {
-  const instance = await ensureBrowser();
-  return Boolean(instance);
-}
-
 function getBrowser() {
   return browser && browser.isConnected() ? browser : null;
 }
@@ -202,7 +197,6 @@ async function fetchPageWithBrowser(targetUrl, options = {}) {
 }
 
 module.exports = {
-  initBrowser,
   ensureBrowser,
   getBrowser,
   closeBrowser,

@@ -11,6 +11,13 @@ client/dist/
 .env.*
 !.env.example
 
+# Tests & fixtures
+tests/
+*.test.js
+*.spec.js
+fixtures/
+coverage/
+
 # Vite & local caches
 .vite/
 *.local

@@ -33,23 +33,6 @@ const DISALLOWED_REVIEW_DOMAINS = [
   'duckduckgo.com',
 ];
 
-const EDITORIAL_DOMAINS = [
-  'reddit.com',
-  'gsmarena.com',
-  'pcmag.com',
-  'tomsguide.com',
-  'techradar.com',
-  '91mobiles.com',
-  'smartprix.com',
-  'engadget.com',
-  'trustedreviews.com',
-  'consumerreports.org',
-  'theverge.com',
-  'wired.com',
-  'cnet.com',
-  'gadgets360.com',
-];
-
 function isScraperDebugEnabled() {
   const val = String(process.env.SCRAPER_DEBUG || '').toLowerCase();
   return val === 'true' || val === '1';
@@ -288,16 +271,6 @@ function isDisallowedReviewSourceUrl(rawUrl = '') {
       return true;
     }
     return false;
-  } catch {
-    return false;
-  }
-}
-
-function isEditorialDomain(rawUrl = '') {
-  try {
-    const decoded = decodeDdgUrl(rawUrl);
-    const host = new URL(decoded).hostname.toLowerCase();
-    return EDITORIAL_DOMAINS.some((d) => host === d || host.endsWith('.' + d));
   } catch {
     return false;
   }
@@ -579,84 +552,6 @@ function detectReviewImages(title = '', text = '', rawItem = {}) {
   const hasImageText = /(?:reviews with images|customer image|customer photo|with photos|pictures? attached|images? attached|photos? attached|see all photos|shared (?:a )?photo|attached photo|attached image)/i.test(combined);
   const hasImageUrl = Boolean(rawItem.imageUrl || rawItem.image || (rawItem.images && rawItem.images.length > 0));
   return hasImageText || hasImageUrl;
-}
-
-// -------------------------------------------------------------
-// Sentence-Level Quality Filter for ML Pros & Cons
-// -------------------------------------------------------------
-function isValidReviewSentence(sentence = '') {
-  if (!sentence || sentence.length < 20 || sentence.length > 250) return false;
-  const lower = sentence.toLowerCase().trim();
-
-  // Reject URL fragments, domain extensions, or malformed snippets
-  if (/\b(?:https?:\/\/|www\.|\.com|\.in|\.org|\.net)\b/i.test(lower)) return false;
-  if (/^(com\s*-|-|\d+\.|\/)/.test(lower)) return false;
-
-  const spamPatterns = [
-    'stop browsing online stores',
-    'compare now',
-    'shop smarter',
-    'free shipping',
-    'full specifications',
-    'on the basis of',
-    'price, specs',
-    'snapdragon®',
-    '4nm process',
-    'productivity experience',
-    'read on to find out',
-    'is it enough to',
-    'cookie',
-    'privacy policy',
-    'all rights reserved',
-    'oneclearwinner',
-    'read latest reviews of',
-    'find helpful customer reviews',
-    'emi options',
-    'no cost emi',
-    'credit/debit cards',
-    'interest to be charged',
-    'upfront discount',
-    'total order amount',
-    'online shopping for',
-    'electronics store',
-    'great selection at',
-    'gb rom',
-    'lcd 3.2k',
-    'smartchoice',
-    'nano texture',
-    'creator\'s edition',
-    'customers say',
-    'generated from the text',
-  ];
-
-  if (/\b\d+\s*gb\s*ram\b.*\b\d+\s*gb\s*(?:rom|ssd|storage)\b/i.test(lower)) return false;
-
-  return !spamPatterns.some((p) => lower.includes(p));
-}
-
-// -------------------------------------------------------------
-// True Domain-Based Platform Attribution
-// -------------------------------------------------------------
-function getPlatformFromUrl(url = '') {
-  try {
-    const decoded = decodeDdgUrl(url);
-    const parsed = new URL(decoded);
-    const host = parsed.hostname.toLowerCase();
-    if (host.includes('amazon')) return 'Amazon';
-    if (host.includes('flipkart')) return 'Flipkart';
-    if (host.includes('reddit')) return 'Reddit';
-    if (host.includes('gsmarena')) return 'GSMArena';
-    if (host.includes('pcmag')) return 'PCMag';
-    if (host.includes('consumerreports')) return 'Consumer Reports';
-    if (host.includes('trustedreviews')) return 'Trusted Reviews';
-    if (host.includes('91mobiles')) return '91Mobiles';
-    if (host.includes('smartprix')) return 'Smartprix';
-    if (host.includes('techradar')) return 'TechRadar';
-    if (host.includes('engadget')) return 'Engadget';
-    return host.replace('www.', '');
-  } catch {
-    return 'Web Review';
-  }
 }
 
 // -------------------------------------------------------------
@@ -1792,11 +1687,6 @@ async function scrapeAmazonPlatform(productName) {
   }
 }
 
-async function scrapeAmazonReviews(productName) {
-  const { reviews } = await scrapeAmazonPlatform(productName);
-  return reviews;
-}
-
 async function scrapeAmazonReviewsFromUrl(url) {
   try {
     const cleanUrl = canonicalizeAmazonUrl(url);
@@ -1980,11 +1870,6 @@ async function scrapeFlipkartPlatform(productName) {
   }
 }
 
-async function scrapeFlipkartReviews(productName) {
-  const { reviews } = await scrapeFlipkartPlatform(productName);
-  return reviews;
-}
-
 async function scrapeFlipkartReviewsFromUrl(url) {
   try {
     const cleanUrl = canonicalizeFlipkartUrl(url);
@@ -2035,22 +1920,20 @@ async function scrapeFlipkartReviewsFromUrl(url) {
 async function scrapeGenericReviewsFromUrl(productUrl) {
   try {
     const productName = await extractProductNameFromUrl(productUrl);
-    return { productName, reviews: [], editorialOpinions: [] };
+    return { productName, reviews: [] };
   } catch (error) {
     console.error('Generic URL scraping error:', error.message);
-    return { productName: 'Unknown Product', reviews: [], editorialOpinions: [] };
+    return { productName: 'Unknown Product', reviews: [] };
   }
 }
 
 module.exports = {
-  fetchHtml,
   cleanReviewText,
   cleanListingTitle,
   extractProductNameFromUrl,
   decodeDdgUrl,
   detectPageType,
   isDisallowedReviewSourceUrl,
-  isEditorialDomain,
   hasValidProvenance,
   normalizeReviewText,
   dedupeReviews,
@@ -2062,18 +1945,14 @@ module.exports = {
   extractAmazonAsin,
   extractFlipkartPid,
   isValidCustomerReview,
-  isValidReviewSentence,
   detectReviewImages,
-  getPlatformFromUrl,
   canonicalizeAmazonUrl,
   canonicalizeFlipkartUrl,
   parseAmazonReviewsFromHtml,
   parseFlipkartReviewsFromHtml,
   scrapeAmazonPlatform,
   scrapeFlipkartPlatform,
-  scrapeAmazonReviews,
   scrapeAmazonReviewsFromUrl,
-  scrapeFlipkartReviews,
   scrapeFlipkartReviewsFromUrl,
   scrapeGenericReviewsFromUrl,
 };

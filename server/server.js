@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
-const { initBrowser, closeBrowser } = require('./utils/browser');
+const { closeBrowser } = require('./utils/browser');
 const { startKeepAlive } = require('./utils/keepAlive');
 const apiRoutes = require('./routes/apiRoutes');
 
@@ -70,9 +70,6 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log('------------------------------------------------');
 
   keepAliveTask = startKeepAlive();
-
-  // Initialize Puppeteer asynchronously in the background without blocking HTTP listener
-  // Puppeteer init skipped for stability
 });
 
 module.exports = app;
