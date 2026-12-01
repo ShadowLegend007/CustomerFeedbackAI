@@ -14,7 +14,7 @@
   "author": "Subhodeep Mondal",
   "license": "SEE LICENSE IN LICENSE.md",
   "engines": {
-    "node": ">=20"
+    "node": "24.x"
   },
   "description": "",
   "dependencies": {
