@@ -1031,117 +1031,110 @@ function parseFlipkartReviewsFromHtml(html, productUrl, meta = {}) {
 // -------------------------------------------------------------
 // Fast Resilient Multi-Engine Search (DDG HTML + DDG Lite + Bing + Puppeteer)
 // -------------------------------------------------------------
-async function queryDuckDuckGoResults(query, timeout = 8000) {
+function isLoginWallUrl(url = '') {
+  return /\/(?:ap\/signin|ap\/cvf|account\/login|login(?:\?|$|\/))/i.test(String(url || ''));
+}
+
+async function queryDuckDuckGoResults(query, timeout = 4500) {
+  const reqTimeout = Math.min(timeout, 4500);
   const headers = {
     'User-Agent': getRandomUserAgent(),
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'en-IN,en-US;q=0.9,en;q=0.8',
   };
 
-  // 1. DuckDuckGo HTML
-  try {
+  const fetchDdgHtml = async () => {
     const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    const response = await axios.get(ddgUrl, { headers, timeout: 5000 });
+    const response = await axios.get(ddgUrl, { headers, timeout: reqTimeout });
     const finalUrl = response.request?.res?.responseUrl || ddgUrl;
-
-    if (response.data) {
-      const $ = cheerio.load(response.data);
-      const items = [];
-      $('.result').each((_, el) => {
-        const titleEl = $(el).find('.result__title a');
-        const snippetEl = $(el).find('.result__snippet');
-        const title = titleEl.text().trim();
-        const href = titleEl.attr('href');
-        const snippet = snippetEl.text().trim();
-        if (title && snippet && href) {
-          items.push({ title, href, snippet });
-        }
-      });
-      logFetchDebug({
-        stage: 'search:ddg-html',
-        requestedUrl: ddgUrl,
-        finalUrl,
-        detectedPageType: detectDiagnosticPageType(response.data, finalUrl),
-        reviewContainerCount: items.length,
-        first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
-      });
-      if (items.length > 0) {
-        return items;
+    if (!response.data) throw new Error('Empty DDG HTML response');
+    const $ = cheerio.load(response.data);
+    const items = [];
+    $('.result').each((_, el) => {
+      const titleEl = $(el).find('.result__title a');
+      const snippetEl = $(el).find('.result__snippet');
+      const title = titleEl.text().trim();
+      const href = titleEl.attr('href');
+      const snippet = snippetEl.text().trim();
+      if (title && snippet && href) {
+        items.push({ title, href, snippet });
       }
-    }
-  } catch (err) {
-    logFetchDebug({ stage: 'search:ddg-html', requestedUrl: `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, error: err.message });
-  }
+    });
+    logFetchDebug({
+      stage: 'search:ddg-html',
+      requestedUrl: ddgUrl,
+      finalUrl,
+      detectedPageType: detectDiagnosticPageType(response.data, finalUrl),
+      reviewContainerCount: items.length,
+      first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
+    });
+    if (items.length === 0) throw new Error('No DDG HTML results');
+    return items;
+  };
 
-  // 2. DuckDuckGo Lite (Highly resilient, alternate rate limit bucket)
-  try {
+  const fetchDdgLite = async () => {
     const liteUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
-    const response = await axios.get(liteUrl, { headers, timeout: 5000 });
+    const response = await axios.get(liteUrl, { headers, timeout: reqTimeout });
     const finalUrl = response.request?.res?.responseUrl || liteUrl;
-
-    if (response.data) {
-      const $ = cheerio.load(response.data);
-      const items = [];
-      $('a.result-link').each((_, el) => {
-        const title = $(el).text().trim();
-        const href = $(el).attr('href');
-        const snippet = $(el).closest('tr').next().find('.result-snippet').text().trim();
-        if (title && href && snippet) {
-          items.push({ title, href, snippet });
-        }
-      });
-      logFetchDebug({
-        stage: 'search:ddg-lite',
-        requestedUrl: liteUrl,
-        finalUrl,
-        detectedPageType: detectDiagnosticPageType(response.data, finalUrl),
-        reviewContainerCount: items.length,
-        first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
-      });
-      if (items.length > 0) {
-        return items;
+    if (!response.data) throw new Error('Empty DDG Lite response');
+    const $ = cheerio.load(response.data);
+    const items = [];
+    $('a.result-link').each((_, el) => {
+      const title = $(el).text().trim();
+      const href = $(el).attr('href');
+      const snippet = $(el).closest('tr').next().find('.result-snippet').text().trim();
+      if (title && href && snippet) {
+        items.push({ title, href, snippet });
       }
-    }
-  } catch (err) {
-    logFetchDebug({ stage: 'search:ddg-lite', requestedUrl: `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`, error: err.message });
-  }
+    });
+    logFetchDebug({
+      stage: 'search:ddg-lite',
+      requestedUrl: liteUrl,
+      finalUrl,
+      detectedPageType: detectDiagnosticPageType(response.data, finalUrl),
+      reviewContainerCount: items.length,
+      first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
+    });
+    if (items.length === 0) throw new Error('No DDG Lite results');
+    return items;
+  };
 
-  // 3. Bing Search fallback
-  try {
+  const fetchBingSearch = async () => {
     const bingUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=en-in`;
-    const response = await axios.get(bingUrl, { headers, timeout: 5000 });
+    const response = await axios.get(bingUrl, { headers, timeout: reqTimeout });
     const finalUrl = response.request?.res?.responseUrl || bingUrl;
-
-    if (response.data) {
-      const $ = cheerio.load(response.data);
-      const items = [];
-      $('.b_algo').each((_, el) => {
-        const titleEl = $(el).find('h2 a');
-        const snippetEl = $(el).find('.b_caption p, p');
-        const title = titleEl.text().trim();
-        const href = titleEl.attr('href');
-        const snippet = snippetEl.first().text().trim();
-        if (title && snippet && href) {
-          items.push({ title, href, snippet });
-        }
-      });
-      logFetchDebug({
-        stage: 'search:bing',
-        requestedUrl: bingUrl,
-        finalUrl,
-        detectedPageType: detectDiagnosticPageType(response.data, finalUrl),
-        reviewContainerCount: items.length,
-        first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
-      });
-      if (items.length > 0) {
-        return items;
+    if (!response.data) throw new Error('Empty Bing response');
+    const $ = cheerio.load(response.data);
+    const items = [];
+    $('.b_algo').each((_, el) => {
+      const titleEl = $(el).find('h2 a');
+      const snippetEl = $(el).find('.b_caption p, p');
+      const title = titleEl.text().trim();
+      const href = titleEl.attr('href');
+      const snippet = snippetEl.first().text().trim();
+      if (title && snippet && href) {
+        items.push({ title, href, snippet });
       }
-    }
-  } catch (err) {
-    logFetchDebug({ stage: 'search:bing', requestedUrl: `https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=en-in`, error: err.message });
+    });
+    logFetchDebug({
+      stage: 'search:bing',
+      requestedUrl: bingUrl,
+      finalUrl,
+      detectedPageType: detectDiagnosticPageType(response.data, finalUrl),
+      reviewContainerCount: items.length,
+      first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
+    });
+    if (items.length === 0) throw new Error('No Bing results');
+    return items;
+  };
+
+  try {
+    return await Promise.any([fetchDdgHtml(), fetchDdgLite(), fetchBingSearch()]);
+  } catch {
+    // All fast HTTP search engines returned empty/failed
   }
 
-  // 4. Puppeteer fallback if browser is available
+  // Puppeteer fallback only if browser is already warm
   const browser = getBrowser();
   if (!browser) {
     logFetchDebug({ stage: 'search:puppeteer', requestedUrl: query, finalUrl: null, detectedPageType: 'unavailable', reviewContainerCount: 0, first200Chars: 'getBrowser() returned null' });
@@ -1153,10 +1146,10 @@ async function queryDuckDuckGoResults(query, timeout = 8000) {
     page = await browser.newPage();
     await page.setUserAgent(getRandomUserAgent());
     await page.setViewport({ width: 1280, height: 720 });
-    await page.setDefaultNavigationTimeout(timeout);
+    await page.setDefaultNavigationTimeout(reqTimeout);
 
     const ddgUrl = `https://duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    await page.goto(ddgUrl, { waitUntil: 'domcontentloaded', timeout });
+    await page.goto(ddgUrl, { waitUntil: 'domcontentloaded', timeout: reqTimeout });
 
     const results = await page.evaluate(() => {
       const items = [];
@@ -1267,9 +1260,10 @@ async function fetchHtml(targetUrl, options = {}) {
       first200Chars: $ ? getVisibleBodyText($).slice(0, 200) : '',
     });
 
-    // Only launch Puppeteer lazily when Axios returned blocked or a JS shell
+    // Only launch Puppeteer lazily when Axios returned blocked or a JS shell (skip auth login redirects)
     const needsBrowser =
       options.allowBrowser !== false &&
+      !isLoginWallUrl(finalUrl) &&
       (directType === 'blocked' || isJsShell(htmlStr, finalUrl));
 
     if (needsBrowser) {
@@ -1557,6 +1551,135 @@ function matchesCandidateTitle(query = '', candidateTitle = '', candidateUrl = '
 // -------------------------------------------------------------
 // Amazon Scraper: Discovery -> Canonical ASIN -> DOM Review Containers Only
 // -------------------------------------------------------------
+async function discoverStoreCandidate({
+  searchUrl,
+  ddgQuery,
+  waitForSelector,
+  parseSearchHtml,
+  parseSearchItem,
+  label,
+}) {
+  let sawBlocked = false;
+  const directPromise = fetchHtml(searchUrl, { timeout: 5000, allowBrowser: false });
+  const searchEnginePromise = queryDuckDuckGoResults(ddgQuery, 4500);
+  const [directRes, searchRes] = await Promise.allSettled([directPromise, searchEnginePromise]);
+
+  if (directRes.status === 'fulfilled' && directRes.value?.html) {
+    const { html, finalUrl } = directRes.value;
+    if (detectPageType(html, finalUrl || searchUrl) === 'blocked') {
+      sawBlocked = true;
+    } else {
+      const hit = parseSearchHtml(html);
+      if (hit) return { candidate: hit, sawBlocked: false };
+    }
+  } else if (directRes.status === 'rejected') {
+    console.log(`${label} direct search note (${searchUrl}): ${directRes.reason?.message}`);
+  }
+
+  if (searchRes.status === 'fulfilled' && Array.isArray(searchRes.value)) {
+    for (const item of searchRes.value) {
+      const hit = parseSearchItem(item);
+      if (hit) return { candidate: hit, sawBlocked: false };
+    }
+  }
+
+  try {
+    const { html, finalUrl } = await fetchHtml(searchUrl, {
+      timeout: 13000,
+      skipScroll: true,
+      waitForSelector,
+    });
+    if (detectPageType(html, finalUrl || searchUrl) === 'blocked') {
+      return { candidate: null, sawBlocked: true };
+    }
+    const hit = parseSearchHtml(html);
+    if (hit) return { candidate: hit, sawBlocked: false };
+  } catch (err) {
+    console.log(`${label} browser search note (${searchUrl}): ${err.message}`);
+  }
+
+  return { candidate: null, sawBlocked };
+}
+
+async function collectStoreReviews({
+  candidateUrls,
+  pageOptions,
+  productName,
+  meta,
+  parseDom,
+  targetVerified = 6,
+}) {
+  let reviews = [];
+  let sawBlocked = false;
+  const browserCandidates = [];
+
+  const hasEnough = () => filterVerifiedCustomerReviewsWithStats(reviews).reviews.length >= targetVerified;
+
+  const processFetchResult = (res, targetUrl, allowQueueBrowser) => {
+    const { html, htmlPages, finalUrl } = res;
+    const resolvedUrl = finalUrl || targetUrl;
+    if (isLoginWallUrl(resolvedUrl)) {
+      sawBlocked = true;
+      return;
+    }
+    const pageType = detectPageType(html, resolvedUrl);
+    if (pageType === 'blocked') {
+      sawBlocked = true;
+      if (allowQueueBrowser) browserCandidates.push(targetUrl);
+      return;
+    }
+    if (pageType !== 'reviews' && pageType !== 'product') {
+      if (allowQueueBrowser && isJsShell(html, resolvedUrl)) {
+        browserCandidates.push(targetUrl);
+      }
+      return;
+    }
+
+    const $ = cheerio.load(html);
+    const domTitle = extractListingTitle($, meta?.pageTitle || '');
+    if (domTitle && productName) {
+      if (!matchesCandidateTitle(productName, domTitle, resolvedUrl)) return;
+      if (meta) meta.pageTitle = domTitle;
+    }
+
+    const pages = Array.isArray(htmlPages) && htmlPages.length > 0 ? htmlPages : [html];
+    let extractedHere = 0;
+    for (const pageHtml of pages) {
+      const domReviews = parseDom(pageHtml, resolvedUrl, pageType);
+      if (domReviews.length > 0) {
+        extractedHere += domReviews.length;
+        if (meta && pageType === 'reviews') meta.listingUrl = targetUrl;
+        reviews = [...reviews, ...domReviews];
+      }
+    }
+    if (allowQueueBrowser && extractedHere === 0) {
+      browserCandidates.push(targetUrl);
+    }
+  };
+
+  for (const targetUrl of candidateUrls) {
+    if (hasEnough()) break;
+    try {
+      const res = await fetchHtml(targetUrl, { ...pageOptions, timeout: 5500, allowBrowser: false });
+      processFetchResult(res, targetUrl, true);
+    } catch {
+      browserCandidates.push(targetUrl);
+    }
+  }
+
+  for (const targetUrl of browserCandidates) {
+    if (hasEnough()) break;
+    try {
+      const res = await fetchHtml(targetUrl, { ...pageOptions, timeout: 14000 });
+      processFetchResult(res, targetUrl, false);
+    } catch (err) {
+      console.log(`${meta?.platform || 'Store'} DOM fetch note (${targetUrl}): ${err.message}`);
+    }
+  }
+
+  return { reviews, sawBlocked };
+}
+
 async function scrapeAmazonPlatform(productName) {
   const searchTerms = getSearchKeywords(productName);
   const searchFallbackUrl = `https://www.amazon.in/s?k=${encodeURIComponent(searchTerms || productName)}`;
@@ -1572,17 +1695,12 @@ async function scrapeAmazonPlatform(productName) {
   try {
     console.log(`Searching Amazon India for: "${productName}" (Keywords: "${searchTerms}")`);
 
-    // Step 1: Direct Amazon search -> DuckDuckGo/Bing fallback whenever no verified listing resolved
-    try {
-      const { html } = await fetchHtml(searchFallbackUrl, {
-        timeout: 14000,
-        skipScroll: true,
-        waitForSelector: '[data-component-type="s-search-result"], div.s-result-item[data-asin]',
-      });
+    const parseAmazonSearchHtml = (html) => {
       const $ = cheerio.load(html);
       const cards = $('[data-component-type="s-search-result"], div.s-result-item[data-asin]');
+      let match = null;
       cards.each((_, el) => {
-        if (meta.hasVerifiedListing) return;
+        if (match) return;
         const asin = ($(el).attr('data-asin') || '').trim().toUpperCase();
         const title = cleanListingTitle(
           extractNodeTextWithSpaces($, $(el).find('h2')) ||
@@ -1590,94 +1708,68 @@ async function scrapeAmazonPlatform(productName) {
         );
         const candidateUrl = asin ? `https://www.amazon.in/dp/${asin}` : '';
         if (asin && /^[A-Z0-9]{10}$/.test(asin) && matchesCandidateTitle(productName, title, candidateUrl)) {
-          meta.hasVerifiedListing = true;
-          meta.listingId = asin;
-          meta.listingUrl = candidateUrl;
-          meta.pageTitle = title || null;
+          match = { listingId: asin, listingUrl: candidateUrl, pageTitle: title || null };
         }
       });
-    } catch (searchErr) {
-      console.log(`Amazon direct search note (${searchFallbackUrl}): ${searchErr.message}`);
-    }
+      return match;
+    };
 
-    if (!meta.hasVerifiedListing) {
-      const searchResults = await queryDuckDuckGoResults(`site:amazon.in ${searchTerms}`);
-      for (const item of searchResults) {
-        const decoded = decodeDdgUrl(item.href);
-        if (isDisallowedReviewSourceUrl(decoded)) continue;
-        const clean = canonicalizeAmazonUrl(decoded, productName);
-        const asin = extractAmazonAsin(clean);
-        if (asin && matchesCandidateTitle(productName, item.title, clean)) {
-          meta.hasVerifiedListing = true;
-          meta.listingId = asin;
-          meta.listingUrl = `https://www.amazon.in/dp/${asin}`;
-          meta.pageTitle = cleanListingTitle(item.title) || null;
-          break;
-        }
+    const parseAmazonSearchItem = (item) => {
+      const decoded = decodeDdgUrl(item.href);
+      if (isDisallowedReviewSourceUrl(decoded)) return null;
+      const clean = canonicalizeAmazonUrl(decoded, productName);
+      const asin = extractAmazonAsin(clean);
+      if (asin && matchesCandidateTitle(productName, item.title, clean)) {
+        return {
+          listingId: asin,
+          listingUrl: `https://www.amazon.in/dp/${asin}`,
+          pageTitle: cleanListingTitle(item.title) || null,
+        };
       }
-    }
+      return null;
+    };
 
-    if (!meta.hasVerifiedListing || !meta.listingId) {
+    const discovery = await discoverStoreCandidate({
+      searchUrl: searchFallbackUrl,
+      ddgQuery: `site:amazon.in ${searchTerms}`,
+      waitForSelector: '[data-component-type="s-search-result"], div.s-result-item[data-asin]',
+      parseSearchHtml: parseAmazonSearchHtml,
+      parseSearchItem: parseAmazonSearchItem,
+      label: 'Amazon',
+    });
+
+    if (discovery.candidate) {
+      meta.hasVerifiedListing = true;
+      meta.listingId = discovery.candidate.listingId;
+      meta.listingUrl = discovery.candidate.listingUrl;
+      meta.pageTitle = discovery.candidate.pageTitle;
+    } else {
+      if (discovery.sawBlocked) meta.status = 'blocked';
       return { reviews: [], meta };
     }
 
-    let reviews = [];
-    let sawBlocked = false;
     const reviewUrlsToTry = [
-      `https://www.amazon.in/product-reviews/${meta.listingId}/ref=cm_cr_dp_d_show_all_btm?reviewerType=all_reviews&pageNumber=1`,
       `https://www.amazon.in/dp/${meta.listingId}`,
+      `https://www.amazon.in/product-reviews/${meta.listingId}/ref=cm_cr_dp_d_show_all_btm?reviewerType=all_reviews&pageNumber=1`,
     ];
 
-    // Step 2: Fetch & parse strictly from DOM review containers after Page-Type Gate
-    for (const targetUrl of reviewUrlsToTry) {
-      if (reviews.length >= 10) break;
-      try {
-        const { html, htmlPages, finalUrl } = await fetchHtml(targetUrl, {
-          timeout: 15000,
-          waitForSelector: '[data-hook="review"], [id^="customer_review-"], #productTitle',
-        });
-        const pageType = detectPageType(html, finalUrl || targetUrl);
+    const collected = await collectStoreReviews({
+      candidateUrls: reviewUrlsToTry,
+      pageOptions: { waitForSelector: '[data-hook="review"], [id^="customer_review-"], #productTitle' },
+      productName,
+      meta,
+      parseDom: (pageHtml, resolvedUrl, pageType) =>
+        parseAmazonReviewsFromHtml(pageHtml, meta.listingUrl, {
+          finalUrl: resolvedUrl,
+          pageType,
+          listingId: meta.listingId,
+        }),
+    });
 
-        if (pageType === 'blocked') {
-          sawBlocked = true;
-          continue;
-        }
-        if (pageType !== 'reviews' && pageType !== 'product') {
-          continue;
-        }
-
-        const $ = cheerio.load(html);
-        const domTitle = extractListingTitle($, meta.pageTitle || '');
-        if (domTitle) {
-          if (!matchesCandidateTitle(productName, domTitle, finalUrl || targetUrl)) {
-            continue;
-          }
-          meta.pageTitle = domTitle;
-        }
-
-        const pages = Array.isArray(htmlPages) && htmlPages.length > 0 ? htmlPages : [html];
-        for (const pageHtml of pages) {
-          const domReviews = parseAmazonReviewsFromHtml(pageHtml, meta.listingUrl, {
-            finalUrl: finalUrl || targetUrl,
-            pageType,
-            listingId: meta.listingId,
-          });
-          if (domReviews.length > 0) {
-            if (pageType === 'reviews') {
-              meta.listingUrl = targetUrl;
-            }
-            reviews = [...reviews, ...domReviews];
-          }
-        }
-      } catch (domErr) {
-        console.log(`Amazon DOM fetch note (${targetUrl}): ${domErr.message}`);
-      }
-    }
-
-    const filtered = filterVerifiedCustomerReviewsWithStats(reviews);
-    reviews = filtered.reviews;
+    const filtered = filterVerifiedCustomerReviewsWithStats(collected.reviews);
+    const reviews = filtered.reviews;
     meta.skippedNonEnglish = filtered.skippedNonEnglish;
-    meta.status = reviews.length > 0 ? 'ok' : sawBlocked ? 'blocked' : 'not_found';
+    meta.status = reviews.length > 0 ? 'ok' : collected.sawBlocked ? 'blocked' : 'not_found';
     console.log(`Amazon India: Found ${reviews.length} genuine DOM reviews (status: ${meta.status}, skippedNonEnglish: ${meta.skippedNonEnglish})`);
     return { reviews, meta };
   } catch (error) {
@@ -1693,35 +1785,24 @@ async function scrapeAmazonReviewsFromUrl(url) {
     const asin = extractAmazonAsin(cleanUrl);
     if (!asin) return [];
 
-    let reviews = [];
     const reviewUrlsToTry = [
-      `https://www.amazon.in/product-reviews/${asin}/ref=cm_cr_dp_d_show_all_btm?reviewerType=all_reviews&pageNumber=1`,
       cleanUrl,
+      `https://www.amazon.in/product-reviews/${asin}/ref=cm_cr_dp_d_show_all_btm?reviewerType=all_reviews&pageNumber=1`,
     ];
-    for (const targetUrl of reviewUrlsToTry) {
-      if (reviews.length >= 10) break;
-      try {
-        const { html, htmlPages, finalUrl } = await fetchHtml(targetUrl, {
-          timeout: 15000,
-          waitForSelector: '[data-hook="review"], [id^="customer_review-"], #productTitle',
-        });
-        const pageType = detectPageType(html, finalUrl || targetUrl);
-        if (pageType !== 'reviews' && pageType !== 'product') continue;
-        const pages = Array.isArray(htmlPages) && htmlPages.length > 0 ? htmlPages : [html];
-        for (const pageHtml of pages) {
-          const domReviews = parseAmazonReviewsFromHtml(pageHtml, cleanUrl, {
-            finalUrl: finalUrl || targetUrl,
-            pageType,
-            listingId: asin,
-          });
-          if (domReviews.length > 0) {
-            reviews = [...reviews, ...domReviews];
-          }
-        }
-      } catch {}
-    }
+    const collected = await collectStoreReviews({
+      candidateUrls: reviewUrlsToTry,
+      pageOptions: { waitForSelector: '[data-hook="review"], [id^="customer_review-"], #productTitle' },
+      productName: null,
+      meta: { platform: 'Amazon', listingUrl: cleanUrl },
+      parseDom: (pageHtml, resolvedUrl, pageType) =>
+        parseAmazonReviewsFromHtml(pageHtml, cleanUrl, {
+          finalUrl: resolvedUrl,
+          pageType,
+          listingId: asin,
+        }),
+    });
 
-    return filterVerifiedCustomerReviews(reviews);
+    return filterVerifiedCustomerReviews(collected.reviews);
   } catch (error) {
     console.error('Amazon URL scraping error:', error.message);
     return [];
@@ -1746,17 +1827,12 @@ async function scrapeFlipkartPlatform(productName) {
   try {
     console.log(`Searching Flipkart for: "${productName}" (Keywords: "${searchTerms}")`);
 
-    // Step 1: Direct Flipkart search -> DuckDuckGo/Bing fallback whenever no verified listing resolved
-    try {
-      const { html } = await fetchHtml(searchFallbackUrl, {
-        timeout: 14000,
-        skipScroll: true,
-        waitForSelector: 'a[href*="/p/"]',
-      });
+    const parseFlipkartSearchHtml = (html) => {
       const $ = cheerio.load(html);
       const fkLinks = $('a[href*="/p/"]');
+      let match = null;
       fkLinks.each((_, el) => {
-        if (meta.hasVerifiedListing) return;
+        if (match) return;
         const href = $(el).attr('href');
         const cardContainer = $(el).closest('[data-id], div.cPHDOP, div._1AtVbE, div._75nlfW, div.tUxRFH');
         const rawCandidateTitle =
@@ -1772,95 +1848,72 @@ async function scrapeFlipkartPlatform(productName) {
         const clean = canonicalizeFlipkartUrl(fullHref, productName);
         const pid = extractFlipkartPid(clean);
         if (clean.includes('/p/') && pid && matchesCandidateTitle(productName, title, clean)) {
-          meta.hasVerifiedListing = true;
-          meta.listingId = pid;
-          meta.listingUrl = clean;
-          meta.pageTitle = title || null;
+          match = { listingId: pid, listingUrl: clean, pageTitle: title || null };
         }
       });
-    } catch (fkSearchErr) {
-      console.log(`Flipkart direct search note (${searchFallbackUrl}): ${fkSearchErr.message}`);
-    }
+      return match;
+    };
 
-    if (!meta.hasVerifiedListing) {
-      const searchResults = await queryDuckDuckGoResults(`site:flipkart.com ${searchTerms}`);
-      for (const item of searchResults) {
-        const decoded = decodeDdgUrl(item.href);
-        if (isDisallowedReviewSourceUrl(decoded)) continue;
-        const clean = canonicalizeFlipkartUrl(decoded, productName);
-        const pid = extractFlipkartPid(clean);
-        if (clean.includes('/p/') && pid && matchesCandidateTitle(productName, item.title, clean)) {
-          meta.hasVerifiedListing = true;
-          meta.listingId = pid;
-          meta.listingUrl = clean;
-          meta.pageTitle = cleanListingTitle(item.title) || null;
-          break;
-        }
+    const parseFlipkartSearchItem = (item) => {
+      const decoded = decodeDdgUrl(item.href);
+      if (isDisallowedReviewSourceUrl(decoded)) return null;
+      const clean = canonicalizeFlipkartUrl(decoded, productName);
+      const pid = extractFlipkartPid(clean);
+      if (clean.includes('/p/') && pid && matchesCandidateTitle(productName, item.title, clean)) {
+        return {
+          listingId: pid,
+          listingUrl: clean,
+          pageTitle: cleanListingTitle(item.title) || null,
+        };
       }
-    }
+      return null;
+    };
 
-    if (!meta.hasVerifiedListing || !meta.listingId) {
+    const discovery = await discoverStoreCandidate({
+      searchUrl: searchFallbackUrl,
+      ddgQuery: `site:flipkart.com ${searchTerms}`,
+      waitForSelector: 'a[href*="/p/"]',
+      parseSearchHtml: parseFlipkartSearchHtml,
+      parseSearchItem: parseFlipkartSearchItem,
+      label: 'Flipkart',
+    });
+
+    if (discovery.candidate) {
+      meta.hasVerifiedListing = true;
+      meta.listingId = discovery.candidate.listingId;
+      meta.listingUrl = discovery.candidate.listingUrl;
+      meta.pageTitle = discovery.candidate.pageTitle;
+    } else {
+      if (discovery.sawBlocked) meta.status = 'blocked';
       return { reviews: [], meta };
     }
 
-    let reviews = [];
-    let sawBlocked = false;
     const pagesToTry = [
       meta.listingUrl.replace(/\/p\//, '/product-reviews/'),
       meta.listingUrl,
     ];
 
-    for (const targetUrl of pagesToTry) {
-      if (reviews.length >= 10) break;
-      try {
-        const { html, htmlPages, finalUrl } = await fetchHtml(targetUrl, {
-          timeout: 15000,
-          waitForSelector: 'div.EPC-Eu, div._16PBlr, div._2wzgFH, div._27M-vq, div.col.EPCmJX, div.cPHDOP div.RcXBOT, span.VU-ZEz, h1',
-          waitForText: ['Verified Purchase', 'Certified Buyer'],
-          nextPageSelector: 'a._1LKTO3:last-child, a._9QVEpD:last-child',
-        });
-        const pageType = detectPageType(html, finalUrl || targetUrl);
+    const collected = await collectStoreReviews({
+      candidateUrls: pagesToTry,
+      pageOptions: {
+        waitForSelector: 'div.EPC-Eu, div._16PBlr, div._2wzgFH, div._27M-vq, div.col.EPCmJX, div.cPHDOP div.RcXBOT, span.VU-ZEz, h1',
+        waitForText: ['Verified Purchase', 'Certified Buyer'],
+        nextPageSelector: 'a._1LKTO3:last-child, a._9QVEpD:last-child',
+      },
+      productName,
+      meta,
+      parseDom: (pageHtml, resolvedUrl, pageType) =>
+        parseFlipkartReviewsFromHtml(pageHtml, meta.listingUrl, {
+          finalUrl: resolvedUrl,
+          pageType,
+          listingId: meta.listingId,
+        }),
+    });
 
-        if (pageType === 'blocked') {
-          sawBlocked = true;
-          continue;
-        }
-        if (pageType !== 'reviews' && pageType !== 'product') {
-          continue;
-        }
-
-        const $ = cheerio.load(html);
-        const domTitle = extractListingTitle($, meta.pageTitle || '');
-        if (domTitle) {
-          if (!matchesCandidateTitle(productName, domTitle, finalUrl || targetUrl)) {
-            continue;
-          }
-          meta.pageTitle = domTitle;
-        }
-
-        const pages = Array.isArray(htmlPages) && htmlPages.length > 0 ? htmlPages : [html];
-        for (const pageHtml of pages) {
-          const domReviews = parseFlipkartReviewsFromHtml(pageHtml, meta.listingUrl, {
-            finalUrl: finalUrl || targetUrl,
-            pageType,
-            listingId: meta.listingId,
-          });
-          if (domReviews.length > 0) {
-            if (pageType === 'reviews') {
-              meta.listingUrl = targetUrl;
-            }
-            reviews = [...reviews, ...domReviews];
-          }
-        }
-      } catch (domErr) {
-        console.log(`Flipkart DOM fetch note (${targetUrl}): ${domErr.message}`);
-      }
-    }
-
-    const filtered = filterVerifiedCustomerReviewsWithStats(reviews);
-    reviews = filtered.reviews;
+    const filtered = filterVerifiedCustomerReviewsWithStats(collected.reviews);
+    const reviews = filtered.reviews;
     meta.skippedNonEnglish = filtered.skippedNonEnglish;
-    meta.status = reviews.length > 0 ? 'ok' : sawBlocked ? 'blocked' : 'not_found';
+    meta.status = reviews.length > 0 ? 'ok' : collected.sawBlocked ? 'blocked' : 'not_found';
     console.log(`Flipkart: Found ${reviews.length} genuine DOM reviews (status: ${meta.status}, skippedNonEnglish: ${meta.skippedNonEnglish})`);
     return { reviews, meta };
   } catch (error) {
@@ -1876,38 +1929,29 @@ async function scrapeFlipkartReviewsFromUrl(url) {
     const pid = extractFlipkartPid(cleanUrl);
     if (!cleanUrl.includes('/p/') || !pid) return [];
 
-    let reviews = [];
     const pagesToTry = [
       cleanUrl.replace(/\/p\//, '/product-reviews/'),
       cleanUrl,
     ];
 
-    for (const targetUrl of pagesToTry) {
-      if (reviews.length >= 10) break;
-      try {
-        const { html, htmlPages, finalUrl } = await fetchHtml(targetUrl, {
-          timeout: 15000,
-          waitForSelector: 'div.EPC-Eu, div._16PBlr, div._2wzgFH, div._27M-vq, div.col.EPCmJX, div.cPHDOP div.RcXBOT, span.VU-ZEz, h1',
-          waitForText: ['Verified Purchase', 'Certified Buyer'],
-          nextPageSelector: 'a._1LKTO3:last-child, a._9QVEpD:last-child',
-        });
-        const pageType = detectPageType(html, finalUrl || targetUrl);
-        if (pageType !== 'reviews' && pageType !== 'product') continue;
-        const pages = Array.isArray(htmlPages) && htmlPages.length > 0 ? htmlPages : [html];
-        for (const pageHtml of pages) {
-          const domReviews = parseFlipkartReviewsFromHtml(pageHtml, cleanUrl, {
-            finalUrl: finalUrl || targetUrl,
-            pageType,
-            listingId: pid,
-          });
-          if (domReviews.length > 0) {
-            reviews = [...reviews, ...domReviews];
-          }
-        }
-      } catch {}
-    }
+    const collected = await collectStoreReviews({
+      candidateUrls: pagesToTry,
+      pageOptions: {
+        waitForSelector: 'div.EPC-Eu, div._16PBlr, div._2wzgFH, div._27M-vq, div.col.EPCmJX, div.cPHDOP div.RcXBOT, span.VU-ZEz, h1',
+        waitForText: ['Verified Purchase', 'Certified Buyer'],
+        nextPageSelector: 'a._1LKTO3:last-child, a._9QVEpD:last-child',
+      },
+      productName: null,
+      meta: { platform: 'Flipkart', listingUrl: cleanUrl },
+      parseDom: (pageHtml, resolvedUrl, pageType) =>
+        parseFlipkartReviewsFromHtml(pageHtml, cleanUrl, {
+          finalUrl: resolvedUrl,
+          pageType,
+          listingId: pid,
+        }),
+    });
 
-    return filterVerifiedCustomerReviews(reviews);
+    return filterVerifiedCustomerReviews(collected.reviews);
   } catch (error) {
     console.error('Flipkart URL scraping error:', error.message);
     return [];

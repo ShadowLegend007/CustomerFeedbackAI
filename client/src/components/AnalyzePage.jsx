@@ -517,7 +517,9 @@ export default function AnalyzePage() {
                   : `No verified customer reviews were retrieved for "${analysisData.name || currentSearchTerm}" from Amazon or Flipkart. Sentiment analytics are suppressed to prevent fabricated scores.`}
               </p>
               <p className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                TIP: TRY AN EXACT RELEASED MODEL NAME OR USE [SEARCH BY URL] WITH A DIRECT STOREFRONT LISTING LINK.
+                {sources.some((s) => s.status === 'blocked' || s.status === 'timed out')
+                  ? 'TIP: STOREFRONT BOT PROTECTION OR REQUEST TIMEOUTS OCCURRED FROM SERVER HOST. TRY [SEARCH BY URL] WITH A DIRECT AMAZON OR FLIPKART PRODUCT LINK.'
+                  : 'TIP: TRY AN EXACT RELEASED MODEL NAME OR USE [SEARCH BY URL] WITH A DIRECT STOREFRONT LISTING LINK.'}
               </p>
             </section>
           ) : (
@@ -642,14 +644,17 @@ export default function AnalyzePage() {
                     {sources.map((src, idx) => {
                       const isSearchLink = src.linkType === 'search' || src.hasVerifiedListing === false;
                       const isBlocked = src.status === 'blocked';
+                      const isTimedOut = src.status === 'timed out';
 
-                      const countText = isSearchLink
-                        ? src.status || 'No listing found'
-                        : src.reviewCount > 0
-                          ? `${src.reviewCount} reviews analyzed`
-                          : isBlocked
-                            ? 'Scraper blocked / rate limited'
-                            : 'Verified listing checked';
+                      const countText = isBlocked
+                        ? 'Scraper blocked / rate limited'
+                        : isTimedOut
+                          ? 'Storefront search timed out'
+                          : isSearchLink
+                            ? src.status || 'No listing found'
+                            : src.reviewCount > 0
+                              ? `${src.reviewCount} reviews analyzed`
+                              : 'Verified listing checked';
 
                       const linkLabel = isSearchLink
                         ? `Search on ${src.platform} ↗`
@@ -678,8 +683,9 @@ export default function AnalyzePage() {
                           </td>
                           <td
                             data-label="Extraction"
-                            className={`py-space-sm px-space-md border-r border-outline-variant ${isBlocked ? 'text-error font-semibold' : 'text-on-surface'
-                              }`}
+                            className={`py-space-sm px-space-md border-r border-outline-variant ${
+                              isBlocked || isTimedOut ? 'text-error font-semibold' : 'text-on-surface'
+                            }`}
                           >
                             {countText}
                           </td>
@@ -687,6 +693,10 @@ export default function AnalyzePage() {
                             {isBlocked ? (
                               <span className="inline-block px-2 py-0.5 bg-[#F0D5D0] border-[2px] border-double border-[#C22E19] text-[#C22E19] font-bold text-[10px] tracking-wider uppercase rotate-1 transition-transform duration-200 hover:rotate-0">
                                 ⚠ BLOCKED
+                              </span>
+                            ) : isTimedOut ? (
+                              <span className="inline-block px-2 py-0.5 bg-[#F0D5D0] border-[2px] border-double border-[#C22E19] text-[#C22E19] font-bold text-[10px] tracking-wider uppercase">
+                                ⏱ TIMED OUT
                               </span>
                             ) : isSearchLink ? (
                               <span className="inline-block px-2 py-0.5 bg-surface-container-high border border-outline text-outline font-bold text-[10px] tracking-wider uppercase">

@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
-const { closeBrowser } = require('./utils/browser');
+const { ensureBrowser, closeBrowser } = require('./utils/browser');
 const { startKeepAlive } = require('./utils/keepAlive');
 const apiRoutes = require('./routes/apiRoutes');
 
@@ -73,6 +73,13 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log('------------------------------------------------');
 
   keepAliveTask = startKeepAlive();
+
+  // Pre-warm Chromium cleanly in the background in production/Render so user searches don't pay cold-start latency
+  if (process.env.RENDER || process.env.NODE_ENV === 'production') {
+    setTimeout(() => {
+      ensureBrowser().catch(() => {});
+    }, 800);
+  }
 });
 
 module.exports = app;

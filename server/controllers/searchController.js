@@ -32,6 +32,13 @@ function buildStoreSourceCard(meta, productName, verifiedReviews) {
     };
   }
 
+  const fallbackStatus =
+    meta?.status === 'timeout'
+      ? 'timed out'
+      : meta?.status === 'blocked'
+      ? 'blocked'
+      : 'no verified listing found';
+
   return {
     platform,
     name: `Search on ${platform}`,
@@ -40,7 +47,7 @@ function buildStoreSourceCard(meta, productName, verifiedReviews) {
     linkType: 'search',
     hasVerifiedListing: false,
     listingId: null,
-    status: 'no verified listing found',
+    status: fallbackStatus,
     reviewCount: 0,
   };
 }
@@ -64,7 +71,7 @@ async function searchProduct(req, res) {
 
     console.log(`Searching for reviews of ${productName}`);
 
-    const fetchWithTimeout = async (fn, name, label, fallbackValue, timeout = 30000) => {
+    const fetchWithTimeout = async (fn, name, label, fallbackValue, timeout = 55000) => {
       let timer;
       const timeoutPromise = new Promise((resolve) => {
         timer = setTimeout(() => {
