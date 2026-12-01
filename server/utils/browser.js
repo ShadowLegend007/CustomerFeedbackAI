@@ -1,67 +1,210 @@
 // server/utils/browser.js
 const puppeteer = require('puppeteer');
+const { autoScroll } = require('./urlHelper');
 
 let browser = null;
+let launchPromise = null;
+
+function getLaunchConfig() {
+  const headlessEnv = String(process.env.PUPPETEER_HEADLESS || 'new').trim().toLowerCase();
+  const headless =
+    headlessEnv === 'false' || headlessEnv === '0'
+      ? false
+      : headlessEnv === 'shell'
+      ? 'shell'
+      : 'new';
+
+  const defaultArgs = [
+    '--no-sandbox',
+    '--disable-setuid-sandbox',
+    '--disable-dev-shm-usage',
+    '--disable-accelerated-2d-canvas',
+    '--no-first-run',
+    '--no-zygote',
+    '--disable-gpu',
+    '--lang=en-IN',
+  ];
+
+  const envArgs = process.env.PUPPETEER_ARGS
+    ? process.env.PUPPETEER_ARGS.split(/[,\s]+/).filter(Boolean)
+    : null;
+
+  const config = {
+    headless,
+    args: envArgs && envArgs.length > 0 ? envArgs : defaultArgs,
+  };
+
+  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
+    config.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
+  }
+
+  return config;
+}
+
+async function ensureBrowser() {
+  if (browser && browser.isConnected()) {
+    return browser;
+  }
+
+  if (browser && !browser.isConnected()) {
+    console.warn('[BROWSER_WARN] Shared Puppeteer browser disconnected; relaunching...');
+    browser = null;
+  }
+
+  if (launchPromise) {
+    return launchPromise;
+  }
+
+  launchPromise = (async () => {
+    try {
+      const config = getLaunchConfig();
+      const instance = await puppeteer.launch(config);
+      instance.on('disconnected', () => {
+        if (browser === instance) {
+          console.warn('[BROWSER_WARN] Puppeteer browser disconnected');
+          browser = null;
+        }
+      });
+      browser = instance;
+      console.log('[BROWSER] Puppeteer browser launched lazily');
+      return browser;
+    } catch (error) {
+      console.error('[BROWSER_ERROR] Failed to launch Puppeteer browser:', error.message);
+      browser = null;
+      return null;
+    } finally {
+      launchPromise = null;
+    }
+  })();
+
+  return launchPromise;
+}
 
 async function initBrowser() {
-  try {
-    const launchArgs = [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-accelerated-2d-canvas',
-      '--no-first-run',
-      '--no-zygote',
-      '--disable-gpu',
-    ];
-
-    try {
-      const initial = await puppeteer.launch({
-        headless: 'new',
-        args: launchArgs,
-      });
-      const executablePath = initial.executablePath();
-      await initial.close();
-
-      browser = await puppeteer.launch({
-        headless: 'new',
-        executablePath,
-        args: launchArgs,
-      });
-    } catch {
-      browser = await puppeteer.launch({
-        headless: 'new',
-        args: launchArgs,
-      });
-    }
-
-    console.log('Puppeteer browser initialized');
-    return true;
-  } catch (error) {
-    console.error('Failed to initialize Puppeteer browser:', error.message);
-    browser = null;
-    return false;
-  }
+  const instance = await ensureBrowser();
+  return Boolean(instance);
 }
 
 function getBrowser() {
-  return browser;
+  return browser && browser.isConnected() ? browser : null;
 }
 
 async function closeBrowser() {
-  if (browser) {
+  const current = browser;
+  browser = null;
+  if (current) {
     try {
-      await browser.close();
+      await current.close();
     } catch (e) {
-      console.error('Error closing browser:', e.message);
+      console.error('[BROWSER_ERROR] Error closing browser:', e.message);
     }
-    browser = null;
+  }
+}
+
+async function fetchPageWithBrowser(targetUrl, options = {}) {
+  const instance = await ensureBrowser();
+  if (!instance) {
+    throw new Error('Puppeteer browser unavailable');
+  }
+
+  const timeout = options.timeout || parseInt(process.env.PUPPETEER_TIMEOUT_MS || '15000', 10) || 15000;
+  const maxPages = Math.max(1, parseInt(process.env.PUPPETEER_MAX_PAGES || '2', 10) || 2);
+  const pageDelayMs = Math.max(200, parseInt(process.env.PUPPETEER_PAGE_DELAY_MS || '800', 10) || 800);
+  const selectorTimeout = options.selectorTimeout || 5000;
+
+  let page = null;
+  try {
+    page = await instance.newPage();
+    await page.setUserAgent(
+      options.userAgent ||
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+    );
+    await page.setViewport({ width: 1366, height: 768 });
+    await page.setExtraHTTPHeaders({
+      'Accept-Language': 'en-IN,en;q=0.9',
+    });
+    page.setDefaultNavigationTimeout(timeout);
+    page.setDefaultTimeout(timeout);
+
+    // Block images, fonts, and media to keep page loads fast and light
+    await page.setRequestInterception(true);
+    page.on('request', (req) => {
+      const resourceType = req.resourceType();
+      if (resourceType === 'image' || resourceType === 'font' || resourceType === 'media') {
+        req.abort().catch(() => {});
+      } else {
+        req.continue().catch(() => {});
+      }
+    });
+
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout });
+
+    if (options.waitForSelector) {
+      await page.waitForSelector(options.waitForSelector, { timeout: selectorTimeout }).catch(() => {});
+    }
+    if (options.waitForText) {
+      const textList = Array.isArray(options.waitForText) ? options.waitForText : [options.waitForText];
+      await page
+        .waitForFunction(
+          (targets) =>
+            Boolean(
+              document.body &&
+                document.body.innerText &&
+                targets.some((txt) => document.body.innerText.includes(txt))
+            ),
+          { timeout: selectorTimeout },
+          textList
+        )
+        .catch(() => {});
+    }
+
+    if (!options.skipScroll) {
+      await autoScroll(page, 4);
+    }
+
+    const htmlPages = [await page.content()];
+    let finalUrl = page.url();
+
+    // Optional pagination up to configurable cap with polite delay
+    if (options.nextPageSelector && maxPages > 1) {
+      for (let p = 1; p < maxPages; p++) {
+        const nextBtn = await page.$(options.nextPageSelector);
+        if (!nextBtn) break;
+        await new Promise((r) => setTimeout(r, pageDelayMs));
+        await Promise.all([
+          page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: Math.min(timeout, 6000) }).catch(() => {}),
+          nextBtn.click().catch(() => {}),
+        ]);
+        if (options.waitForSelector) {
+          await page.waitForSelector(options.waitForSelector, { timeout: selectorTimeout }).catch(() => {});
+        }
+        await autoScroll(page, 3);
+        htmlPages.push(await page.content());
+        finalUrl = page.url();
+      }
+    }
+
+    await page.close();
+    page = null;
+
+    return {
+      html: htmlPages[0],
+      htmlPages,
+      finalUrl,
+      source: 'puppeteer',
+    };
+  } catch (error) {
+    if (page) {
+      await page.close().catch(() => {});
+    }
+    throw error;
   }
 }
 
 module.exports = {
   initBrowser,
+  ensureBrowser,
   getBrowser,
   closeBrowser,
+  fetchPageWithBrowser,
 };
-

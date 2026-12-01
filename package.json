@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "server/server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test server/tests/*.test.js",
     "start": "node server/server.js",
     "server": "node server/server.js",
     "client": "npm run dev --prefix client",
@@ -16,14 +16,15 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "@google/generative-ai": "^0.24.0",
     "axios": "^1.8.4",
     "cheerio": "^1.0.0",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
-    "openai": "^4.95.1",
+    "languagedetect": "^2.0.0",
+    "natural": "^8.2.6",
     "puppeteer": "^22.10.0",
+    "sentiment": "^5.0.2",
     "xmldom": "^0.6.0",
     "xpath": "^0.0.32"
   },

@@ -6,54 +6,50 @@ import AnalyzePage from './components/AnalyzePage.jsx';
 import AboutPage from './components/AboutPage.jsx';
 import ContactPage from './components/ContactPage.jsx';
 
+const PAGE_TITLES = {
+  home: '01 Home — NeuraGlance | The Review Dossier',
+  analyze: '02 Analyze — NeuraGlance | Case Docket',
+  about: '03 About — NeuraGlance | Forensic Manifesto',
+  contact: '04 Contact — NeuraGlance | Transmission Desk',
+};
+
 export default function App() {
   const [currentPage, setCurrentPage] = useState('home');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Button click ripple effect - faithful to original script.js
   useEffect(() => {
-    const handleBtnRipple = (e) => {
-      const button = e.target.closest('.btn');
-      if (!button) return;
-
-      button.classList.remove('clicked');
-      void button.offsetWidth; // Force reflow
-      button.classList.add('clicked');
-
-      setTimeout(() => {
-        button.classList.remove('clicked');
-      }, 700);
-    };
-
-    document.addEventListener('click', handleBtnRipple);
-    return () => {
-      document.removeEventListener('click', handleBtnRipple);
-    };
-  }, []);
+    document.title = PAGE_TITLES[currentPage] || 'NeuraGlance — The Review Dossier';
+  }, [currentPage]);
 
   const navigateTo = (page) => {
     setCurrentPage(page);
     setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   return (
-    <>
+    <div className="bg-surface font-body-md text-on-surface min-h-screen flex flex-col antialiased selection:bg-secondary-container selection:text-primary">
+      <a href="#main-content" className="skip-link">
+        Skip to dossier content
+      </a>
+
       <Header
         currentPage={currentPage}
         onNavigate={navigateTo}
         mobileMenuOpen={mobileMenuOpen}
         setMobileMenuOpen={setMobileMenuOpen}
       />
-      <main>
-        <div className="container">
+
+      <main id="main-content" tabIndex={-1} className="w-full bg-surface flex-1 flex flex-col focus:outline-none">
+        <div key={currentPage} className="w-full flex-1 flex flex-col dossier-page-enter">
           {currentPage === 'home' && <HomePage onNavigate={navigateTo} />}
           {currentPage === 'analyze' && <AnalyzePage />}
-          {currentPage === 'about' && <AboutPage />}
-          {currentPage === 'contact' && <ContactPage />}
+          {currentPage === 'about' && <AboutPage onNavigate={navigateTo} />}
+          {currentPage === 'contact' && <ContactPage onNavigate={navigateTo} />}
         </div>
       </main>
+
       <Footer onNavigate={navigateTo} />
-    </>
+    </div>
   );
 }
-

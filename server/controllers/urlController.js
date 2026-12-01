@@ -3,16 +3,15 @@ const urlModule = require('url');
 const { getCachedData, setCachedData } = require('../utils/cache');
 const {
   extractProductNameFromUrl,
+  canonicalizeAmazonUrl,
+  canonicalizeFlipkartUrl,
+  extractAmazonAsin,
+  extractFlipkartPid,
   scrapeAmazonReviewsFromUrl,
   scrapeFlipkartReviewsFromUrl,
-  scrapeGoogleReviewsFromUrl,
   scrapeGenericReviewsFromUrl,
 } = require('../services/scraperService');
-const { getMockReviews } = require('../services/mockService');
-const {
-  analyzeReviewsWithAI,
-  generateLocalAnalysis,
-} = require('../services/aiService');
+const { buildAnalysisResponse, getMinVerifiedReviews } = require('../services/aiService');
 
 async function analyzeUrl(req, res) {
   try {
@@ -23,112 +22,115 @@ async function analyzeUrl(req, res) {
     }
 
     console.log(`Processing URL: ${productUrl}`);
+    const minVerified = getMinVerifiedReviews();
 
-    // Check cache
+    // Check cache (only sufficient verified results are cached)
     const cachedData = getCachedData(productUrl);
-    if (cachedData) {
-      console.log(`Returning cached data for URL: ${productUrl}`);
+    if (
+      cachedData &&
+      cachedData.status === 'ok' &&
+      Array.isArray(cachedData.reviews) &&
+      cachedData.reviews.length >= minVerified
+    ) {
+      console.log(`Returning cached data for URL: ${productUrl} (${cachedData.reviews.length} reviews)`);
       return res.json(cachedData);
     }
 
-    let parsedUrl, hostname;
+    let hostname = '';
     try {
-      parsedUrl = urlModule.parse(productUrl);
+      const parsedUrl = urlModule.parse(productUrl);
       hostname = parsedUrl.hostname ? parsedUrl.hostname.toLowerCase() : '';
-      console.log(`Parsed URL: ${productUrl} -> hostname: ${hostname}`);
     } catch (parseError) {
       console.error(`Error parsing URL ${productUrl}:`, parseError.message);
-      hostname = '';
     }
 
-    let reviews = [];
+    let cleanUrl = productUrl;
+    let listingId = null;
+    if (hostname.includes('amazon')) {
+      cleanUrl = canonicalizeAmazonUrl(productUrl);
+      listingId = extractAmazonAsin(cleanUrl);
+    } else if (hostname.includes('flipkart')) {
+      cleanUrl = canonicalizeFlipkartUrl(productUrl);
+      listingId = extractFlipkartPid(cleanUrl);
+    }
+
+    let rawReviews = [];
+    let editorialOpinions = [];
     let productName = 'Unknown Product';
 
-    try {
-      if (hostname.includes('amazon')) {
-        console.log('Identified as Amazon URL');
-        productName = await extractProductNameFromUrl(productUrl);
-        reviews = await scrapeAmazonReviewsFromUrl(productUrl);
-      } else if (hostname.includes('flipkart')) {
-        console.log('Identified as Flipkart URL');
-        productName = await extractProductNameFromUrl(productUrl);
-        reviews = await scrapeFlipkartReviewsFromUrl(productUrl);
-      } else if (hostname.includes('google')) {
-        console.log('Identified as Google URL');
-        productName = await extractProductNameFromUrl(productUrl);
-        reviews = await scrapeGoogleReviewsFromUrl(productUrl);
-      } else {
-        console.log('Using generic scraping for URL');
-        const result = await scrapeGenericReviewsFromUrl(productUrl);
-        productName = result.productName;
-        reviews = result.reviews;
-      }
-    } catch (scrapeError) {
-      console.error(`Error during scraping: ${scrapeError.message}`);
+    if (hostname.includes('amazon')) {
+      productName = await extractProductNameFromUrl(productUrl);
+      rawReviews = await scrapeAmazonReviewsFromUrl(productUrl);
+    } else if (hostname.includes('flipkart')) {
+      productName = await extractProductNameFromUrl(productUrl);
+      rawReviews = await scrapeFlipkartReviewsFromUrl(productUrl);
+    } else {
+      const result = await scrapeGenericReviewsFromUrl(productUrl);
+      productName = result.productName;
+      rawReviews = result.reviews || [];
     }
 
-    // Fallback if no reviews were found
-    if (reviews.length === 0) {
-      console.log(`No reviews found for URL: ${productUrl}, using fallback reviews`);
+    const platform = hostname.includes('amazon')
+      ? 'Amazon'
+      : hostname.includes('flipkart')
+      ? 'Flipkart'
+      : 'Original Store';
 
-      let platform = 'Generic';
-      if (hostname.includes('amazon')) {
-        platform = 'Amazon';
-      } else if (hostname.includes('flipkart')) {
-        platform = 'Flipkart';
-      } else if (hostname.includes('google')) {
-        platform = 'Google';
-      }
+    const hasVerifiedListing =
+      (platform === 'Amazon' && Boolean(listingId)) ||
+      (platform === 'Flipkart' && cleanUrl.includes('/p/') && Boolean(listingId));
 
-      if (platform === 'Generic') {
-        reviews = [
-          ...getMockReviews('Amazon', 7),
-          ...getMockReviews('Flipkart', 7),
-          ...getMockReviews('Google', 6),
-        ];
-      } else {
-        reviews = getMockReviews(platform, 20);
-      }
+    const prelimPayload = buildAnalysisResponse({
+      name: productName,
+      url: cleanUrl,
+      rawReviews,
+      editorialOpinions,
+      sources: [],
+    });
 
-      reviews.forEach((review) => {
-        review.isFallback = true;
-      });
-    }
-
-    console.log(
-      `Found a total of ${reviews.length} review(s) for URL: ${productUrl}, proceeding with analysis`
-    );
-
-    let analysis;
-    try {
-      analysis = await analyzeReviewsWithAI(reviews, productName);
-    } catch (analysisError) {
-      console.error(`Error during AI analysis: ${analysisError.message}`);
-      analysis = generateLocalAnalysis(reviews, productName);
-    }
+    const sources = [
+      hasVerifiedListing
+        ? {
+            platform,
+            name: `${platform} (${productName})`,
+            url: cleanUrl,
+            icon: platform === 'Amazon' ? 'fab fa-amazon' : 'fas fa-shopping-bag',
+            linkType: 'reviews',
+            hasVerifiedListing: true,
+            listingId,
+            status: prelimPayload.reviews.length > 0 ? 'verified_listing' : 'blocked',
+            reviewCount: prelimPayload.reviews.length,
+          }
+        : {
+            platform: platform === 'Original Store' ? 'Store' : platform,
+            name: hostname || 'Submitted URL',
+            url: cleanUrl,
+            icon: 'fas fa-external-link-alt',
+            linkType: 'search',
+            hasVerifiedListing: false,
+            listingId: null,
+            status: 'no verified listing found',
+            reviewCount: 0,
+          },
+    ];
 
     const responseData = {
-      name: productName,
-      url: productUrl,
-      reviews: reviews,
-      analysis: analysis,
+      ...prelimPayload,
+      sources,
     };
 
-    setCachedData(productUrl, responseData);
+    if (responseData.status === 'ok' && responseData.reviews.length >= minVerified) {
+      setCachedData(productUrl, responseData);
+    }
 
-    console.log(`Sending response with ${reviews.length} review(s) and analysis`);
     res.json(responseData);
   } catch (error) {
     console.error('URL processing error:', error);
     res.status(500).json({
       message: 'Error processing product URL',
       error: error.message,
-      stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
     });
   }
 }
 
-module.exports = {
-  analyzeUrl,
-};
-
+module.exports = { analyzeUrl };

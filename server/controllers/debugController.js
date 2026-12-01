@@ -4,7 +4,6 @@ const {
   fetchHtml,
   scrapeAmazonReviews,
   scrapeFlipkartReviews,
-  scrapeGoogleReviews,
 } = require('../services/scraperService');
 
 async function debugPage(req, res) {
@@ -92,13 +91,10 @@ async function testScraper(req, res) {
       case 'flipkart':
         result = await scrapeFlipkartReviews(query);
         break;
-      case 'google':
-        result = await scrapeGoogleReviews(query);
-        break;
       default:
         return res
           .status(400)
-          .json({ error: 'Invalid platform. Use "amazon", "flipkart", or "google"' });
+          .json({ error: 'Invalid platform. Use "amazon" or "flipkart"' });
     }
 
     const duration = Date.now() - startTime;

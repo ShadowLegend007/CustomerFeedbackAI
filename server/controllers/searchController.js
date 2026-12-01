@@ -1,124 +1,141 @@
 // server/controllers/searchController.js
 const { getCachedData, setCachedData } = require('../utils/cache');
 const {
-  scrapeAmazonReviews,
-  scrapeFlipkartReviews,
-  scrapeGoogleReviews,
+  scrapeAmazonPlatform,
+  scrapeFlipkartPlatform,
+  canonicalizeAmazonUrl,
+  canonicalizeFlipkartUrl,
+  cleanListingTitle,
 } = require('../services/scraperService');
-const { getMockReviews } = require('../services/mockService');
-const {
-  analyzeReviewsWithAI,
-  generateLocalAnalysis,
-} = require('../services/aiService');
+const { buildAnalysisResponse, getMinVerifiedReviews } = require('../services/aiService');
+
+function buildStoreSourceCard(meta, productName, verifiedReviews) {
+  const platform = meta?.platform || 'Store';
+  const count = verifiedReviews.filter((r) => r.platform === platform).length;
+  const fallbackSearchUrl =
+    platform === 'Amazon'
+      ? canonicalizeAmazonUrl('', productName)
+      : canonicalizeFlipkartUrl('', productName);
+
+  if (meta && meta.hasVerifiedListing && meta.listingUrl) {
+    const cleanedTitle = cleanListingTitle(meta.pageTitle || '');
+    return {
+      platform,
+      name: `${platform} (${cleanedTitle ? cleanedTitle.slice(0, 48) : 'Product Listing'})`,
+      url: meta.listingUrl,
+      icon: platform === 'Amazon' ? 'fab fa-amazon' : 'fas fa-shopping-bag',
+      linkType: 'reviews',
+      hasVerifiedListing: true,
+      listingId: meta.listingId || null,
+      status: meta.status === 'blocked' ? 'blocked' : 'verified_listing',
+      reviewCount: count,
+    };
+  }
+
+  return {
+    platform,
+    name: `Search on ${platform}`,
+    url: (meta && meta.listingUrl) || fallbackSearchUrl,
+    icon: platform === 'Amazon' ? 'fab fa-amazon' : 'fas fa-shopping-bag',
+    linkType: 'search',
+    hasVerifiedListing: false,
+    listingId: null,
+    status: 'no verified listing found',
+    reviewCount: 0,
+  };
+}
 
 async function searchProduct(req, res) {
   try {
     const productName = req.params.productName;
+    const minVerified = getMinVerifiedReviews();
 
-    // Check cache first
+    // Check cache first (only sufficient verified results are cached)
     const cachedData = getCachedData(productName);
-    if (cachedData) {
-      console.log(`Returning cached data for ${productName}`);
+    if (
+      cachedData &&
+      cachedData.status === 'ok' &&
+      Array.isArray(cachedData.reviews) &&
+      cachedData.reviews.length >= minVerified
+    ) {
+      console.log(`Returning cached data for ${productName} (${cachedData.reviews.length} reviews)`);
       return res.json(cachedData);
     }
 
     console.log(`Searching for reviews of ${productName}`);
 
-    // Timeout wrapper for platform scraping
-    const fetchWithTimeout = async (
-      platformFn,
-      productName,
-      platformName,
-      timeout = 45000
-    ) => {
+    const fetchWithTimeout = async (fn, name, label, fallbackValue, timeout = 30000) => {
+      let timer;
       const timeoutPromise = new Promise((resolve) => {
-        setTimeout(() => {
-          console.error(`${platformName} search timed out after ${timeout}ms`);
-          resolve({ status: 'rejected', reason: 'Timeout', value: [] });
+        timer = setTimeout(() => {
+          console.error(`${label} search timed out after ${timeout}ms`);
+          resolve({ status: 'timeout', value: fallbackValue });
         }, timeout);
       });
 
       const fetchPromise = new Promise(async (resolve) => {
         try {
-          const result = await platformFn(productName);
-          resolve({
-            status: 'fulfilled',
-            value: result || [],
-          });
+          const result = await fn(name);
+          clearTimeout(timer);
+          resolve({ status: 'fulfilled', value: result || fallbackValue });
         } catch (error) {
-          console.error(`${platformName} search error:`, error.message);
-          resolve({
-            status: 'rejected',
-            reason: error.message,
-            value: [] ,
-          });
+          clearTimeout(timer);
+          console.error(`${label} search error:`, error.message);
+          resolve({ status: 'rejected', value: fallbackValue });
         }
       });
 
       return Promise.race([fetchPromise, timeoutPromise]);
     };
 
-    // Parallel search across platforms
-    const results = await Promise.all([
-      fetchWithTimeout(scrapeAmazonReviews, productName, 'Amazon'),
-      fetchWithTimeout(scrapeFlipkartReviews, productName, 'Flipkart'),
-      fetchWithTimeout(scrapeGoogleReviews, productName, 'Google'),
-    ]);
-
-    results.forEach((result, index) => {
-      const platform = ['Amazon', 'Flipkart', 'Google'][index];
-      if (result.status === 'fulfilled') {
-        console.log(`${platform}: Found ${result.value.length} reviews`);
-      } else {
-        console.error(`${platform}: Failed to scrape - ${result.reason}`);
-      }
-    });
-
-    let allReviews = [];
-    results.forEach((result) => {
-      if (result.status === 'fulfilled') {
-        allReviews = [...allReviews, ...result.value];
-      }
-    });
-
-    // Fallback if no reviews obtained
-    if (allReviews.length === 0) {
-      const fallbackReviews = [
-        ...getMockReviews('Amazon', 7),
-        ...getMockReviews('Flipkart', 7),
-        ...getMockReviews('Google', 6),
-      ];
-
-      console.log(
-        `No actual reviews found for ${productName}, using ${fallbackReviews.length} fallback reviews`
-      );
-
-      fallbackReviews.forEach((review) => {
-        review.isFallback = true;
-      });
-
-      allReviews = fallbackReviews;
-    }
-
-    console.log(
-      `Found a total of ${allReviews.length} review(s) for ${productName}, proceeding with analysis`
-    );
-
-    let analysis;
-    try {
-      analysis = await analyzeReviewsWithAI(allReviews, productName);
-    } catch (analysisError) {
-      console.error(`Error during AI analysis: ${analysisError.message}`);
-      analysis = generateLocalAnalysis(allReviews, productName);
-    }
-
-    const responseData = {
-      name: productName,
-      reviews: allReviews,
-      analysis: analysis,
+    const emptyAmazon = {
+      reviews: [],
+      meta: { platform: 'Amazon', hasVerifiedListing: false, listingUrl: canonicalizeAmazonUrl('', productName), status: 'timeout' },
+    };
+    const emptyFlipkart = {
+      reviews: [],
+      meta: { platform: 'Flipkart', hasVerifiedListing: false, listingUrl: canonicalizeFlipkartUrl('', productName), status: 'timeout' },
     };
 
-    setCachedData(productName, responseData);
+    // Parallel fetch: customer review platforms (Amazon & Flipkart)
+    const [amazonRes, flipkartRes] = await Promise.all([
+      fetchWithTimeout(scrapeAmazonPlatform, productName, 'Amazon', emptyAmazon),
+      fetchWithTimeout(scrapeFlipkartPlatform, productName, 'Flipkart', emptyFlipkart),
+    ]);
+
+    const amazonData = amazonRes.value || emptyAmazon;
+    const flipkartData = flipkartRes.value || emptyFlipkart;
+
+    const rawReviews = [
+      ...(amazonData.reviews || []),
+      ...(flipkartData.reviews || []),
+    ];
+    const extraSkippedNonEnglish =
+      (amazonData.meta?.skippedNonEnglish || 0) +
+      (flipkartData.meta?.skippedNonEnglish || 0);
+
+    const prelimPayload = buildAnalysisResponse({
+      name: productName,
+      rawReviews,
+      editorialOpinions: [],
+      sources: [],
+      extraSkippedNonEnglish,
+    });
+
+    const sources = [
+      buildStoreSourceCard(amazonData.meta, productName, prelimPayload.reviews),
+      buildStoreSourceCard(flipkartData.meta, productName, prelimPayload.reviews),
+    ];
+
+    const responseData = {
+      ...prelimPayload,
+      sources,
+    };
+
+    // Never cache insufficient or empty results
+    if (responseData.status === 'ok' && responseData.reviews.length >= minVerified) {
+      setCachedData(productName, responseData);
+    }
 
     res.json(responseData);
   } catch (error) {
@@ -126,12 +143,8 @@ async function searchProduct(req, res) {
     res.status(500).json({
       message: 'Error searching for product',
       error: error.message,
-      stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
     });
   }
 }
 
-module.exports = {
-  searchProduct,
-};
-
+module.exports = { searchProduct };

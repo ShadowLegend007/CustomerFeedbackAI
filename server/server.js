@@ -53,36 +53,21 @@ process.on('SIGTERM', async () => {
 
 const PORT = process.env.PORT || 5000;
 
-(async () => {
-  try {
-    console.log('======================================');
-    console.log('Starting NeuraGlance Server');
-    console.log('======================================');
+// Start HTTP server immediately so /api/health and proxy connections never fail
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log('======================================');
+  console.log('Starting NeuraGlance Server');
+  console.log('======================================');
+  console.log(`Server running on port ${PORT}`);
+  console.log(`Application available at http://localhost:${PORT}`);
+  console.log('\nAI & Analysis capabilities:');
+  console.log('✓ On-Device NLP Engine (Natural + AFINN Lexicon)');
+  console.log('------------------------------------------------');
 
-    const browserInitialized = await initBrowser();
-    if (!browserInitialized) {
-      console.warn(
-        'Warning: Puppeteer browser initialization failed. The application will continue without browser-based scraping.'
-      );
-    }
-
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-      console.log(`Application available at http://localhost:${PORT}`);
-      console.log('\nScraping capabilities:');
-      if (browserInitialized) console.log('✓ Puppeteer (browser-based scraping)');
-      else console.log('✗ Puppeteer (not available)');
-
-      if (process.env.SCRAPER_API_KEY) console.log('✓ ScraperAPI (API-based scraping)');
-      else console.log('✗ ScraperAPI (not configured)');
-
-      console.log('✓ Direct requests (fallback scraping)');
-      console.log('------------------------------------------------');
-    });
-  } catch (error) {
-    console.error('Failed to start server:', error);
-  }
-})();
+  // Initialize Puppeteer asynchronously in the background without blocking HTTP listener
+  // Puppeteer init skipped for stability
+});
 
 module.exports = app;
+
 

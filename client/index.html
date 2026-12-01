@@ -3,17 +3,123 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NeuraGlance</title>
-    <!-- Font Awesome -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
-    <!-- Andika font -->
-    <link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&display=swap" rel="stylesheet" />
-    <!-- Xeroda font -->
+    <title>NeuraGlance — The Review Dossier</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@100..900&family=JetBrains+Mono:wght@100..900&family=Newsreader:ital,wght@0,400..900;1,400..900&display=swap"
+      rel="stylesheet"
+    />
     <link href="https://fonts.cdnfonts.com/css/xeroda" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              tertiary: "#000000",
+              "inverse-primary": "#cac6c2",
+              "primary-fixed": "#e6e2de",
+              "on-secondary-container": "#6f5900",
+              "tertiary-container": "#002110",
+              "on-tertiary-fixed-variant": "#005230",
+              "secondary-fixed-dim": "#edc200",
+              "on-surface": "#1d1c14",
+              outline: "#7b776f",
+              "surface-container-lowest": "#ffffff",
+              "on-surface-variant": "#4a4640",
+              "on-tertiary-container": "#499268",
+              "secondary-fixed": "#ffe080",
+              "on-primary": "#ffffff",
+              "surface-container-high": "#ede8dc",
+              error: "#ba1a1a",
+              "surface-dim": "#dedace",
+              "on-secondary-fixed": "#231b00",
+              "on-primary-fixed-variant": "#484644",
+              "on-primary-fixed": "#1d1b19",
+              "tertiary-fixed": "#a7f3c3",
+              "surface-tint": "#605e5b",
+              "surface-bright": "#fef9ed",
+              "secondary-container": "#fdd01c",
+              "surface-container-highest": "#e7e2d6",
+              "primary-container": "#1d1b19",
+              "inverse-surface": "#323029",
+              background: "#fef9ed",
+              "on-tertiary": "#ffffff",
+              "on-secondary-fixed-variant": "#564500",
+              primary: "#000000",
+              "surface-container-low": "#f8f3e7",
+              "on-error-container": "#93000a",
+              "error-container": "#ffdad6",
+              "surface-variant": "#e7e2d6",
+              "on-background": "#1d1c14",
+              "on-error": "#ffffff",
+              "on-tertiary-fixed": "#002110",
+              "tertiary-fixed-dim": "#8cd6a8",
+              "on-primary-container": "#868380",
+              "primary-fixed-dim": "#cac6c2",
+              surface: "#fef9ed",
+              "on-secondary": "#ffffff",
+              "surface-container": "#f3ede1",
+              secondary: "#725c00",
+              "inverse-on-surface": "#f5f0e4",
+              "outline-variant": "#cbc6bd"
+            },
+            borderRadius: {
+              DEFAULT: "0.25rem",
+              lg: "0.5rem",
+              xl: "0.75rem",
+              full: "9999px"
+            },
+            spacing: {
+              "space-md": "1rem",
+              margin: "2.5rem",
+              "space-xl": "2.5rem",
+              "space-xs": "0.25rem",
+              "space-sm": "0.5rem",
+              "margin-mobile": "1rem",
+              "gutter-mobile": "0.75rem",
+              "space-lg": "1.5rem",
+              gutter: "1.5rem"
+            },
+            fontFamily: {
+              "body-lg": ["Newsreader", "serif"],
+              "body-quote": ["Newsreader", "serif"],
+              "headline-lg-mobile": ["Bricolage Grotesque", "sans-serif"],
+              "label-md": ["JetBrains Mono", "monospace"],
+              "label-sm": ["JetBrains Mono", "monospace"],
+              "display-xl": ["Bricolage Grotesque", "sans-serif"],
+              "headline-lg": ["Bricolage Grotesque", "sans-serif"],
+              "headline-md": ["Bricolage Grotesque", "sans-serif"],
+              "display-xl-mobile": ["Bricolage Grotesque", "sans-serif"],
+              "body-md": ["Newsreader", "serif"],
+              "headline-sm": ["Bricolage Grotesque", "sans-serif"],
+              "label-lg": ["JetBrains Mono", "monospace"]
+            },
+            fontSize: {
+              "body-lg": ["18px", { lineHeight: "28px", letterSpacing: "0em", fontWeight: "400" }],
+              "body-quote": ["19px", { lineHeight: "30px", letterSpacing: "0em", fontWeight: "400" }],
+              "headline-lg-mobile": ["28px", { lineHeight: "30px", letterSpacing: "-0.02em", fontWeight: "800" }],
+              "label-md": ["11px", { lineHeight: "14px", letterSpacing: "0.08em", fontWeight: "500" }],
+              "label-sm": ["10px", { lineHeight: "12px", letterSpacing: "0.08em", fontWeight: "400" }],
+              "display-xl": ["76px", { lineHeight: "72px", letterSpacing: "-0.03em", fontWeight: "800" }],
+              "headline-lg": ["44px", { lineHeight: "42px", letterSpacing: "-0.025em", fontWeight: "800" }],
+              "headline-md": ["26px", { lineHeight: "28px", letterSpacing: "-0.02em", fontWeight: "700" }],
+              "display-xl-mobile": ["40px", { lineHeight: "38px", letterSpacing: "-0.03em", fontWeight: "800" }],
+              "body-md": ["16px", { lineHeight: "24px", letterSpacing: "0em", fontWeight: "400" }],
+              "headline-sm": ["20px", { lineHeight: "22px", letterSpacing: "-0.01em", fontWeight: "700" }],
+              "label-lg": ["13px", { lineHeight: "16px", letterSpacing: "0.08em", fontWeight: "500" }]
+            }
+          }
+        }
+      };
+    </script>
   </head>
-  <body>
+  <body class="bg-surface font-body-md text-on-surface min-h-screen flex flex-col antialiased selection:bg-secondary-container selection:text-primary">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
-

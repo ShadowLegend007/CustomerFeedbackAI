@@ -1,803 +1,487 @@
-/* Font declarations */
-@font-face {
-    font-family: 'Xeroda';
-    src: url('https://fonts.cdnfonts.com/s/1021980/Xeroda.woff2') format('woff2'),
-         url('https://fonts.cdnfonts.com/s/1021980/Xeroda.woff') format('woff');
-    font-weight: normal;
-    font-style: normal;
-    font-display: swap;
-}
+/* NeuraGlance — "The Review Dossier" Core Sheet */
 
-:root {
-    --primary: #8861f8;
-    --primary-light: #9e7cf9;
-    --secondary: #3498fe;
-    --dark: #111;
-    --darker: #0a0a0a;
-    --light-text: #f0f0f0;
-    --gray-text: #aaa;
-    --gradient: linear-gradient(to right, var(--primary), var(--secondary));
-    --font-heading: 'Xeroda', sans-serif;
-    --font-body: 'Andika', sans-serif;
-}
-
-* {
+@layer base {
+  html,
+  body {
     margin: 0;
     padding: 0;
-    box-sizing: border-box;
-    font-family: var(--font-body);
+  }
+
+  body {
+    overscroll-behavior: none;
+    background-color: #fef9ed;
+    color: #1d1c14;
+  }
+
+  main > :first-child {
+    margin-top: 0 !important;
+  }
+
+  main > :last-child {
+    margin-bottom: 0 !important;
+  }
 }
 
-/* Apply Xeroda to all headings */
-h1, h2, h3, h4, h5, h6,
-.section-title,
-.gradient-title,
-.form-title,
-.contact-info-title,
-.logo,
-.footer-logo {
-    font-family: var(--font-heading);
-    letter-spacing: 0.5px;
+/* Hide scrollbars across every page and scrollable element */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-/* Enhance heading styles */
-.gradient-title {
-    font-size: 3.8rem;
-    font-weight: 700;
-    line-height: 1.2;
-    margin-bottom: 1.8rem;
-    background: var(--gradient);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
-.section-title {
-    font-size: 2.8rem;
-    font-weight: 700;
-    line-height: 1.3;
-    color: var(--primary);
-    margin-bottom: 1.8rem;
+/* Previous NeuraGlance brand logo typography */
+.font-brand-xeroda {
+  font-family: "Xeroda", "Bricolage Grotesque", sans-serif;
+  letter-spacing: 0.5px;
 }
 
-/* Enhance body text */
-p, input, textarea, button, a {
-    font-family: var(--font-body);
-    line-height: 1.6;
+/* Keyboard accessibility: strong, high-contrast ink focus ring */
+:focus-visible {
+  outline: 2.5px solid #000000;
+  outline-offset: 2px;
 }
 
-/* Enhance feature card headings */
-.feature-card h3 {
-    font-family: var(--font-heading);
-    font-size: 1.8rem;
-    margin-bottom: 1rem;
-    color: white;
-    letter-spacing: 0.5px;
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-/* Enhance team member names */
-.team-member-info h3 {
-    font-family: var(--font-heading);
-    font-size: 1.6rem;
-    margin-bottom: 0.6rem;
-    color: white;
-    letter-spacing: 0.3px;
+.skip-link {
+  position: fixed;
+  top: -120px;
+  left: 1rem;
+  z-index: 100;
+  background: #fdd01c;
+  color: #000000;
+  border: 2px solid #000000;
+  padding: 0.5rem 0.875rem;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  box-shadow: 3px 3px 0px #000000;
+  transition: top 0.15s ease;
 }
 
-/* Enhance logo */
-.logo {
-    font-size: 2rem;
-    font-weight: 700;
-    letter-spacing: 1px;
-    cursor: pointer;
+.skip-link:focus {
+  top: 0.75rem;
 }
 
-/* Enhance footer logo */
-.footer-logo {
-    font-size: 1.8rem;
-    font-weight: 700;
-    letter-spacing: 0.8px;
-    color: var(--primary);
-    text-decoration: none;
-    cursor: pointer;
-}
-
-body {
-    background-color: var(--dark);
-    color: var(--light-text);
-    min-height: 100vh;
-    position: relative;
-}
-
-#root {
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-}
-
-header {
-    background-color: rgba(17, 17, 17, 0.95);
-    color: white;
-    padding: 1.5rem;
-    border-bottom: 1px solid #222;
-}
-
-.container {
-    width: 90%;
-    max-width: 1200px;
-    margin: 0 auto;
-}
-
-.header-content {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-
-.logo {
-    font-size: 1.8rem;
-    font-weight: 600;
-    color: var(--primary);
-    text-decoration: none;
-}
-
-nav {
-    display: flex;
-}
-
-nav ul {
-    display: flex;
-    list-style: none;
-    background-color: #222;
-    border-radius: 50px;
-    padding: 0.5rem;
-}
-
-nav ul li {
-    margin: 0 0.2rem;
-}
-
-nav ul li a {
-    color: white;
-    text-decoration: none;
-    font-weight: 500;
-    padding: 0.5rem 1.2rem;
-    border-radius: 50px;
-    transition: all 0.3s ease;
-    display: block;
-    cursor: pointer;
-}
-
-nav ul li a:hover {
-    background-color: rgba(255, 255, 255, 0.1);
-}
-
-nav ul li a.active {
-    background-color: #333;
-}
-
-.menu-toggle {
-    display: none;
-    flex-direction: column;
-    justify-content: space-between;
-    width: 30px;
-    height: 21px;
-    cursor: pointer;
-}
-
-.menu-toggle span {
-    display: block;
-    height: 3px;
-    width: 100%;
-    background-color: white;
-    border-radius: 3px;
-}
-
-main {
-    padding: 3rem 0;
-    min-height: calc(100vh - 200px);
-    flex: 1;
-}
-
-.page {
-    display: none;
-}
-
-.page.active {
-    display: block;
-}
-
-h1.gradient-title {
-    font-size: 3.5rem;
-    margin-bottom: 1.5rem;
-    background: var(--gradient);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-}
-
-.section-title {
-    font-size: 2.5rem;
-    color: var(--primary);
-    margin-bottom: 1.5rem;
-}
-
-p {
-    line-height: 1.6;
-    color: var(--gray-text);
-    margin-bottom: 1rem;
-}
-
-.hero {
-    text-align: center;
-    max-width: 900px;
-    margin: 0 auto;
-    padding: 2rem 0 4rem;
-}
-
-.hero p {
-    font-size: 1.2rem;
-    margin-bottom: 2rem;
-}
-
-.features {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 2rem;
-    margin-top: 2rem;
-}
-
-.feature-card {
-    background-color: #191919;
-    border-radius: 10px;
-    padding: 2rem;
-    text-align: left;
-    transition: all 0.3s ease;
-    position: relative;
-    z-index: 1;
-    overflow: hidden;
-    cursor: pointer;
-    transform: translateY(0);
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-}
-
-.feature-card:hover {
-    transform: translateY(-10px);
-    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
-}
-
-.feature-card:hover h3 {
-    background: var(--gradient);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-}
-
-.feature-card:hover .btn-purple {
-    transform: translateY(-3px);
-    box-shadow: 0 5px 15px rgba(142, 97, 248, 0.4);
-}
-
-.feature-card::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    border-radius: 10px;
-    z-index: -1;
-}
-
-.feature-card.purple::before {
-    border: 1px solid var(--primary);
-}
-
-.feature-card.blue::before {
-    border: 1px solid var(--secondary);
-}
-
-.feature-card .subtitle {
-    color: var(--gray-text);
-    margin-bottom: 1.5rem;
-}
-
-.feature-card p {
-    margin-bottom: 1.5rem;
-}
-
-.btn {
-    display: inline-block;
-    padding: 0.8rem 1.8rem;
-    color: white;
-    border: none;
-    border-radius: 30px;
-    text-decoration: none;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    text-align: center;
-    position: relative;
-    overflow: hidden;
-    z-index: 1;
-}
-
-.btn-purple {
-    background: var(--gradient);
-    transform: translateY(0);
-    box-shadow: 0 4px 6px rgba(142, 97, 248, 0.2);
-}
-
-.btn-purple:hover {
-    transform: translateY(-3px) scale(1.02);
-    box-shadow: 0 8px 15px rgba(142, 97, 248, 0.4);
-    color: #fff;
-}
-
-.btn-purple:active {
-    transform: translateY(-1px) scale(0.98);
-    box-shadow: 0 4px 8px rgba(142, 97, 248, 0.3);
-}
-
-/* Shine effect */
-.btn-purple::before {
-    content: '';
-    position: absolute;
-    top: -50%;
-    left: -50%;
-    width: 200%;
-    height: 200%;
-    background: linear-gradient(
-        45deg,
-        transparent 0%,
-        transparent 25%,
-        rgba(255, 255, 255, 0.2) 25%,
-        rgba(255, 255, 255, 0.2) 50%,
-        transparent 50%,
-        transparent 75%,
-        rgba(255, 255, 255, 0.2) 75%,
-        rgba(255, 255, 255, 0.2) 100%
-    );
-    background-size: 20px 20px;
-    transform: rotate(45deg);
-    transition: all 0.8s ease;
+/* ================= EDITORIAL DOSSIER ANIMATIONS & EFFECTS ================= */
+@keyframes dossierOpacityFade {
+  from {
     opacity: 0;
-    z-index: -1;
-}
-
-.btn-purple:hover::before {
-    animation: shine 1.5s infinite linear;
+  }
+  to {
     opacity: 1;
+  }
 }
 
-/* Pulse effect */
-.btn-purple::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: var(--gradient);
-    border-radius: 30px;
-    z-index: -2;
-    transition: all 0.4s ease;
+@keyframes dossierTextReveal {
+  from {
     opacity: 0;
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
 }
 
-.btn-purple:hover::after {
-    opacity: 0.15;
-    animation: pulse 2s infinite;
+@keyframes dossierRuleDraw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
-/* Border gradient animation */
-.btn-purple {
-    background: linear-gradient(var(--dark), var(--dark)) padding-box,
-                var(--gradient) border-box;
-    border: 2px solid transparent;
-    transition: all 0.3s ease;
+@keyframes dossierVerticalGrow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
 }
 
-.btn-purple:hover {
-    background: var(--gradient) padding-box,
-                var(--gradient) border-box;
-    border: 2px solid transparent;
-    animation: borderRotate 4s linear infinite;
-}
-
-/* Add keyframes for animations */
-@keyframes shine {
-    0% {
-        transform: rotate(45deg) translateY(-100%);
-    }
-    100% {
-        transform: rotate(45deg) translateY(100%);
-    }
-}
-
-@keyframes pulse {
-    0% {
-        transform: scale(1);
-        opacity: 0.15;
-    }
-    50% {
-        transform: scale(1.05);
-        opacity: 0.3;
-    }
-    100% {
-        transform: scale(1);
-        opacity: 0.15;
-    }
-}
-
-@keyframes borderRotate {
-    100% {
-        filter: hue-rotate(360deg);
-    }
-}
-
-/* Add hover state text animation */
-.btn span {
-    display: inline-block;
-    transition: transform 0.3s ease;
-}
-
-.btn:hover span {
-    animation: wobble 0.5s ease;
-}
-
-@keyframes wobble {
-    0%, 100% { transform: translateX(0); }
-    25% { transform: translateX(-5px); }
-    75% { transform: translateX(5px); }
-}
-
-/* Add click ripple effect */
-.btn.clicked::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 5px;
-    height: 5px;
-    background: rgba(255, 255, 255, 0.5);
+@keyframes dossierSlideDown {
+  from {
     opacity: 0;
-    border-radius: 100%;
-    transform: scale(1, 1) translate(-50%);
-    transform-origin: 50% 50%;
-    animation: ripple 0.6s ease-out;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-@keyframes ripple {
-    0% {
-        transform: scale(0, 0);
-        opacity: 0.5;
-    }
-    100% {
-        transform: scale(20, 20);
-        opacity: 0;
-    }
+@keyframes dossierHighlightSwipe {
+  from {
+    transform: scaleX(0) skewY(-1deg);
+  }
+  to {
+    transform: scaleX(1) skewY(-1deg);
+  }
 }
 
-/* Enhance form inputs */
-.form-group input:hover,
-.form-group textarea:hover {
-    border-color: var(--primary-light);
-    box-shadow: 0 0 0 2px rgba(142, 97, 248, 0.1);
+@keyframes dossierStampSettle {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-.analyze-form {
-    max-width: 100%;
-    margin: 0 auto;
-    background-color: #191919;
-    padding: 2rem;
-    border-radius: 10px;
-    margin-top: 2rem;
+@keyframes dossierBarGrow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
-.form-title {
-    font-size: 1.5rem;
-    margin-bottom: 1rem;
-    color: white;
+@keyframes dossierScanShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
 }
 
-.form-subtitle {
-    color: var(--gray-text);
-    margin-bottom: 1.5rem;
+@keyframes dossierBorderPulse {
+  0%,
+  100% {
+    border-color: #000000;
+  }
+  50% {
+    border-color: #725c00;
+  }
 }
 
-.form-group {
-    margin-bottom: 1.5rem;
+@keyframes dossierBeacon {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(253, 208, 28, 0.78);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(253, 208, 28, 0);
+  }
 }
 
-.form-group label {
+@keyframes dossierStageCycle {
+  0%,
+  100% {
+    background-color: #f8f3e7;
+    border-color: #cbc6bd;
+  }
+  20% {
+    background-color: #ffe080;
+    border-color: #000000;
+  }
+  40% {
+    background-color: #f8f3e7;
+    border-color: #cbc6bd;
+  }
+}
+
+@keyframes dossierPulseSuccess {
+  0% {
+    opacity: 0.4;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes dossierShakeError {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-4px);
+  }
+  40%,
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+/* Smooth fade-in without section popping/jumping */
+.dossier-page-enter {
+  animation: dossierOpacityFade 0.25s ease-out both;
+}
+
+.dossier-reveal {
+  animation: dossierOpacityFade 0.35s ease-out both;
+}
+
+.dossier-text-line {
+  animation: dossierTextReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dossier-line-delay-1 {
+  animation-delay: 50ms;
+}
+
+.dossier-line-delay-2 {
+  animation-delay: 120ms;
+}
+
+.dossier-line-delay-3 {
+  animation-delay: 190ms;
+}
+
+.dossier-line-delay-4 {
+  animation-delay: 260ms;
+}
+
+.dossier-rule-draw {
+  transform-origin: left center;
+  animation: dossierRuleDraw 0.6s cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+}
+
+.dossier-quote-bar {
+  position: relative;
+}
+
+.dossier-quote-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background-color: #fdd01c;
+  transform-origin: top center;
+  animation: dossierVerticalGrow 0.55s cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+}
+
+.dossier-stage-1 {
+  animation: dossierStageCycle 6s ease-in-out 0s infinite;
+}
+
+.dossier-stage-2 {
+  animation: dossierStageCycle 6s ease-in-out 1.5s infinite;
+}
+
+.dossier-stage-3 {
+  animation: dossierStageCycle 6s ease-in-out 3s infinite;
+}
+
+.dossier-stage-4 {
+  animation: dossierStageCycle 6s ease-in-out 4.5s infinite;
+}
+
+.dossier-delay-1 {
+  animation-delay: 50ms;
+}
+
+.dossier-delay-2 {
+  animation-delay: 100ms;
+}
+
+.dossier-delay-3 {
+  animation-delay: 150ms;
+}
+
+.dossier-delay-4 {
+  animation-delay: 200ms;
+}
+
+.dossier-drawer-enter {
+  animation: dossierSlideDown 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dossier-highlight-swipe {
+  transform-origin: left center;
+  animation: dossierHighlightSwipe 0.55s cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
+/* Stamp sits cleanly over section edges with color/fade only (no popping scale/jump) */
+.dossier-stamp-slam {
+  animation: dossierStampSettle 0.35s ease-out both;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.dossier-bar-fill {
+  transform-origin: left center;
+  animation: dossierBarGrow 0.7s cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.dossier-beacon {
+  animation: dossierBeacon 2s infinite;
+}
+
+.dossier-border-pulse {
+  animation: dossierBorderPulse 3.5s ease-in-out infinite;
+}
+
+/* Contained shimmer bar inside an overflow-hidden overlay layer so parent strips never clip stamps */
+.dossier-shimmer-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dossier-shimmer-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(253, 208, 28, 0.22),
+    transparent
+  );
+  animation: dossierScanShimmer 3.2s ease-in-out infinite;
+}
+
+.dossier-pulse-success {
+  animation: dossierPulseSuccess 0.35s ease-out both;
+}
+
+.dossier-shake-error {
+  animation: dossierShakeError 0.4s ease-in-out both;
+}
+
+.dossier-btn-interactive {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.dossier-link-sweep {
+  background-image: linear-gradient(#fdd01c, #fdd01c);
+  background-size: 0% 100%;
+  background-repeat: no-repeat;
+  background-position: left center;
+  transition: background-size 0.24s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+}
+
+.dossier-link-sweep:hover {
+  background-size: 100% 100%;
+}
+
+.dossier-row-interactive {
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.dossier-row-interactive:hover {
+  background-color: #f3ede1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dossier-page-enter,
+  .dossier-reveal,
+  .dossier-text-line,
+  .dossier-rule-draw,
+  .dossier-quote-bar::before,
+  .dossier-stage-1,
+  .dossier-stage-2,
+  .dossier-stage-3,
+  .dossier-stage-4,
+  .dossier-drawer-enter,
+  .dossier-highlight-swipe,
+  .dossier-stamp-slam,
+  .dossier-bar-fill,
+  .dossier-beacon,
+  .dossier-border-pulse,
+  .dossier-shimmer-layer::after,
+  .dossier-pulse-success,
+  .dossier-shake-error {
+    animation: none !important;
+  }
+
+  .dossier-btn-interactive,
+  .dossier-link-sweep,
+  .dossier-row-interactive {
+    transition: none !important;
+  }
+}
+
+/* Quarantined editorial / non-customer background hatching */
+.dossier-crosshatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #f8f3e7,
+    #f8f3e7 8px,
+    #ede8dc 8px,
+    #ede8dc 16px
+  );
+}
+
+/* Responsive container-query stacked ledger table for narrow viewports */
+.dossier-table-scroll {
+  container-type: inline-size;
+  overflow-x: auto;
+}
+
+@container (max-width: 600px) {
+  .dossier-responsive-table,
+  .dossier-responsive-table tbody,
+  .dossier-responsive-table tr,
+  .dossier-responsive-table td {
     display: block;
-    margin-bottom: 0.5rem;
-    font-weight: 500;
-    color: white;
-}
-
-.form-group input,
-.form-group textarea,
-.form-group select {
     width: 100%;
-    padding: 0.8rem 1rem;
-    background-color: #222;
-    border: 1px solid #333;
-    border-radius: 5px;
-    font-size: 1rem;
-    color: white;
-}
+  }
 
-.form-group input:focus,
-.form-group textarea:focus,
-.form-group select:focus {
-    outline: none;
-    border-color: var(--primary);
-    box-shadow: 0 0 0 2px rgba(142, 97, 248, 0.2);
-}
+  .dossier-responsive-table thead {
+    display: none;
+  }
 
-.form-row {
+  .dossier-responsive-table tbody tr {
+    border-bottom: 1.5px solid #000000;
+    padding: 0.5rem 0;
+  }
+
+  .dossier-responsive-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .dossier-responsive-table td {
     display: flex;
+    justify-content: space-between;
+    align-items: baseline;
     gap: 1rem;
-}
-
-.form-row .form-group {
-    flex: 1;
-}
-
-.input-with-button {
-    display: flex;
-    gap: 0.5rem;
-}
-
-.input-with-button input {
-    flex: 1;
-}
-
-.search-icon {
-    margin-right: 0.5rem;
-}
-
-.empty-state {
-    text-align: center;
-    padding: 3rem 0;
-}
-
-.empty-state i {
-    font-size: 4rem;
-    color: #333;
-    margin-bottom: 1.5rem;
-}
-
-.empty-state p {
-    font-size: 1.2rem;
-    color: #555;
-}
-
-.team-section {
-    margin-top: 4rem;
-}
-
-.team-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 2rem;
-    margin-top: 2rem;
-}
-
-.team-member {
-    background-color: #191919;
-    border-radius: 10px;
-    overflow: hidden;
-    transition: all 0.3s ease;
-}
-
-.team-member:hover {
-    transform: translateY(-5px);
-    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
-}
-
-.team-member-img {
-    width: 100px;
-    height: 100px;
-    border-radius: 50%;
-    margin: 0 auto;
-    overflow: hidden;
-    margin-top: 2rem;
-    background-color: var(--primary);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    color: white;
-    font-size: 2rem;
-    font-weight: bold;
-}
-
-.team-member-info {
-    padding: 1.5rem;
-    text-align: center;
-}
-
-.team-member-info p {
-    color: var(--gray-text);
-}
-
-.contact-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2rem;
-}
-
-.contact-info {
-    padding: 2rem;
-    background-color: #191919;
-    border-radius: 10px;
-}
-
-.contact-info p {
-    margin-bottom: 1rem;
-}
-
-.contact-detail {
-    margin-bottom: 1.5rem;
-}
-
-.contact-detail h4 {
-    color: white;
-    margin-bottom: 0.5rem;
-}
-
-.contact-detail p {
-    color: var(--gray-text);
-}
-
-footer {
-    background-color: var(--darker);
-    color: var(--gray-text);
-    padding: 2rem 0;
-    border-top: 1px solid #222;
-}
-
-.footer-content {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-
-.footer-text {
+    padding: 0.375rem 1rem !important;
+    border-right: 0 !important;
     text-align: right;
-}
+  }
 
-.hidden {
-    display: none;
+  .dossier-responsive-table td::before {
+    content: attr(data-label);
+    font-family: "JetBrains Mono", monospace;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #4a4640;
+    text-align: left;
+    flex-shrink: 0;
+  }
 }
-
-@media (max-width: 992px) {
-    .contact-grid {
-        grid-template-columns: 1fr;
-    }
-}
-
-@media (max-width: 768px) {
-    .menu-toggle {
-        display: flex;
-    }
-    
-    nav ul {
-        position: fixed;
-        top: 80px;
-        left: 0;
-        right: 0;
-        background-color: #222;
-        flex-direction: column;
-        align-items: center;
-        padding: 1rem 0;
-        clip-path: polygon(0 0, 100% 0, 100% 0, 0 0);
-        transition: clip-path 0.4s ease;
-        z-index: 1000;
-        margin: 0 5%;
-        border-radius: 10px;
-    }
-    
-    nav ul.active {
-        clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
-    }
-    
-    nav ul li {
-        margin: 0.5rem 0;
-        width: 100%;
-        text-align: center;
-    }
-    
-    nav ul li a {
-        display: block;
-        padding: 0.8rem 0;
-        border-radius: 0;
-    }
-    
-    .form-row {
-        flex-direction: column;
-        gap: 0;
-    }
-    
-    .feature-card {
-        min-height: auto;
-    }
-    
-    h1.gradient-title {
-        font-size: 2.5rem;
-    }
-    
-    .section-title {
-        font-size: 2rem;
-    }
-    
-    .footer-content {
-        flex-direction: column;
-        text-align: center;
-        gap: 1rem;
-    }
-    
-    .footer-text {
-        text-align: center;
-    }
-}
-
-/* Form feedback message styling */
-#form-feedback, .form-feedback {
-    margin-top: 1.5rem;
-    padding: 1.2rem;
-    border-radius: 8px;
-    text-align: center;
-    font-weight: 500;
-    transition: all 0.3s ease;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 1;
-}
-
-#form-feedback.success, .form-feedback.success {
-    background-color: rgba(76, 175, 80, 0.1);
-    color: #4CAF50;
-    border-left: 4px solid #4CAF50;
-    animation: pulse-success 2s infinite;
-}
-
-#form-feedback.error, .form-feedback.error {
-    background-color: rgba(244, 67, 54, 0.1);
-    color: #F44336;
-    border-left: 4px solid #F44336;
-    animation: shake 0.5s;
-}
-
-#form-feedback.loading, .form-feedback.loading {
-    background-color: rgba(142, 97, 248, 0.1);
-    color: var(--primary);
-    border-left: 4px solid var(--primary);
-}
-
-#form-feedback i, .form-feedback i {
-    margin-right: 0.8rem;
-    font-size: 1.2rem;
-}
-
-@keyframes pulse-success {
-    0% {
-        box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.4);
-    }
-    70% {
-        box-shadow: 0 0 0 10px rgba(76, 175, 80, 0);
-    }
-    100% {
-        box-shadow: 0 0 0 0 rgba(76, 175, 80, 0);
-    }
-}
-
-@keyframes shake {
-    0%, 100% { transform: translateX(0); }
-    10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); }
-    20%, 40%, 60%, 80% { transform: translateX(5px); }
-}
-
