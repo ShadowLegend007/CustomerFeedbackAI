@@ -2,6 +2,10 @@ import React, { useState, useEffect } from 'react';
 import AnimatedNumber from './AnimatedNumber.jsx';
 
 const getApiBaseUrl = () => {
+  const configured = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (configured) {
+    return /\/api$/i.test(configured) ? configured : `${configured}/api`;
+  }
   if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
     return window.location.port === '5000' || window.location.port === '5173'
       ? '/api'
@@ -46,6 +50,7 @@ export default function AnalyzePage() {
       }
     } catch (err) {
       console.warn('Backend connection health check did not respond.');
+      setBackendIssue(true);
     }
   };
 
@@ -347,7 +352,7 @@ export default function AnalyzePage() {
                 BACKEND TELEMETRY UNREACHABLE
               </h2>
               <p className="font-body-md text-body-md text-primary mt-0.5">
-                Could not verify the local API server at <code>/api/health</code>. Ensure the Express backend is running.
+                Could not reach the API server at <code>{`${getApiBaseUrl()}/health`}</code>. Ensure the backend service is running.
               </p>
             </div>
           </div>

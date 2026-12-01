@@ -20,6 +20,7 @@ coverage/
 
 # Vite & local caches
 .vite/
+.cache/
 *.local
 
 # Logs

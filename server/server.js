@@ -38,6 +38,9 @@ app.use((req, res, next) => {
   if (fs.existsSync(clientDistIndex)) {
     return res.sendFile(clientDistIndex);
   }
+  if (req.path === '/') {
+    return res.status(200).json({ status: 'ok', service: 'NeuraGlance API', health: '/api/health' });
+  }
   next();
 });
 
