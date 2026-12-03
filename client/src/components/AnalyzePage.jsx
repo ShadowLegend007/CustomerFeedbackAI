@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import AnimatedNumber from './AnimatedNumber.jsx';
 
 const getApiBaseUrl = () => {
@@ -21,6 +21,18 @@ const formatRating = (rating) => {
   return { rated: false, text: 'NO RATING' };
 };
 
+const getHiResImageUrl = (rawUrl = '') => {
+  const url = String(rawUrl || '').trim();
+  if (!url) return '';
+  if (/^https:\/\/(?:m\.media-amazon\.com|images-[a-z]+\.ssl-images-amazon\.com)\/images\/I\//i.test(url)) {
+    return url.replace(/\._[A-Z0-9,_]+\.(jpg|jpeg|png|webp)(?=$|\?)/i, '.$1');
+  }
+  if (/^https:\/\/rukminim[a-z0-9]*\.flixcart\.com\/blobio\/\d+\/\d+\//i.test(url)) {
+    return url.replace(/(\/blobio\/)\d+\/\d+\//i, '$1800/800/');
+  }
+  return url;
+};
+
 export default function AnalyzePage() {
   const [searchMode, setSearchMode] = useState('name'); // 'name' | 'url'
   const [productName, setProductName] = useState('');
@@ -35,10 +47,47 @@ export default function AnalyzePage() {
   const [exportNotice, setExportNotice] = useState(false);
   const [aspectSort, setAspectSort] = useState('mentions'); // 'mentions' | 'positive' | 'negative'
   const [expandedAspect, setExpandedAspect] = useState(null);
+  const [imageFailed, setImageFailed] = useState(false);
+  const [activeModalImage, setActiveModalImage] = useState(null);
+  const [modalImageSrc, setModalImageSrc] = useState('');
+  const [modalImageFailed, setModalImageFailed] = useState(false);
+  const [modalZoom, setModalZoom] = useState(1);
+  const [modalBaseSize, setModalBaseSize] = useState(null);
+  const [galleryFilter, setGalleryFilter] = useState('ALL');
+  const [brokenGalleryUrls, setBrokenGalleryUrls] = useState({});
+  const imageDialogRef = useRef(null);
+  const backdropPressOutsideRef = useRef(false);
+
+  const resetReportState = () => {
+    setError(null);
+    setAnalysisData(null);
+    setShowAllReviews(false);
+    setExportNotice(false);
+    setAspectSort('mentions');
+    setExpandedAspect(null);
+    setImageFailed(false);
+    setActiveModalImage(null);
+    setModalImageSrc('');
+    setModalImageFailed(false);
+    setModalZoom(1);
+    setModalBaseSize(null);
+    setGalleryFilter('ALL');
+    setBrokenGalleryUrls({});
+  };
 
   useEffect(() => {
     checkHealth();
   }, []);
+
+  useEffect(() => {
+    const dlg = imageDialogRef.current;
+    if (!dlg) return;
+    if (activeModalImage && !dlg.open) {
+      dlg.showModal();
+    } else if (!activeModalImage && dlg.open) {
+      dlg.close();
+    }
+  }, [activeModalImage]);
 
   const checkHealth = async () => {
     try {
@@ -101,12 +150,7 @@ export default function AnalyzePage() {
     setValidationError('');
     setCurrentSearchTerm(query);
     setLoading(true);
-    setError(null);
-    setAnalysisData(null);
-    setShowAllReviews(false);
-    setExportNotice(false);
-    setAspectSort('mentions');
-    setExpandedAspect(null);
+    resetReportState();
 
     try {
       const data = await fetchAnalysis(
@@ -141,12 +185,7 @@ export default function AnalyzePage() {
     setValidationError('');
     setCurrentSearchTerm(url);
     setLoading(true);
-    setError(null);
-    setAnalysisData(null);
-    setShowAllReviews(false);
-    setExportNotice(false);
-    setAspectSort('mentions');
-    setExpandedAspect(null);
+    resetReportState();
 
     try {
       const data = await fetchAnalysis(
@@ -172,13 +211,8 @@ export default function AnalyzePage() {
     setProductUrl('');
     setCurrentSearchTerm('');
     setValidationError('');
-    setError(null);
-    setAnalysisData(null);
     setLoading(false);
-    setShowAllReviews(false);
-    setExportNotice(false);
-    setAspectSort('mentions');
-    setExpandedAspect(null);
+    resetReportState();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -219,18 +253,113 @@ export default function AnalyzePage() {
     .map(([plat, count]) => `${plat}: ${count}`)
     .join(', ');
 
+  const pickSampleReview = (predicate) =>
+    reviews.find((r) => predicate(r) && Array.isArray(r.images) && r.images.length > 0) ||
+    reviews.find(predicate) ||
+    null;
+
   const positiveReviewObj =
-    reviews.find((r) => typeof r.rating === 'number' && r.rating >= 4) ||
+    pickSampleReview((r) => typeof r.rating === 'number' && r.rating >= 4) ||
+    pickSampleReview((r) => typeof r.rating !== 'number') ||
     reviews[0] ||
     null;
 
   const negativeReviewObj =
-    reviews.find((r) => typeof r.rating === 'number' && r.rating > 0 && r.rating <= 3) ||
-    null;
+    pickSampleReview(
+      (r) =>
+        typeof r.rating === 'number' &&
+        r.rating > 0 &&
+        r.rating <= 3 &&
+        (!positiveReviewObj?.platform || r.platform !== positiveReviewObj.platform)
+    ) ||
+    pickSampleReview((r) => typeof r.rating === 'number' && r.rating > 0 && r.rating <= 3);
 
+  const openImageModal = (payload) => {
+    if (!payload?.url) return;
+    setModalImageFailed(false);
+    setModalZoom(1);
+    setModalBaseSize(null);
+    setModalImageSrc(getHiResImageUrl(payload.url));
+    setActiveModalImage(payload);
+  };
+
+  const renderReviewImages = (
+    images,
+    label = 'Customer review photo',
+    sizeClass = 'w-16 h-16 sm:w-[72px] sm:h-[72px]',
+    reviewMeta = null
+  ) => {
+    if (!Array.isArray(images) || images.length === 0) return null;
+    return (
+      <div className="flex flex-wrap gap-2 pt-1">
+        {images.slice(0, 4).map((imgUrl, idx) => (
+          <button
+            key={`${imgUrl}-${idx}`}
+            type="button"
+            onClick={() =>
+              openImageModal({
+                url: imgUrl,
+                title: reviewMeta?.title || label,
+                platform: reviewMeta?.platform || 'Store',
+                reviewerName: reviewMeta?.reviewerName || null,
+                rating: typeof reviewMeta?.rating === 'number' ? reviewMeta.rating : null,
+                reviewUrl: reviewMeta?.url || null,
+              })
+            }
+            aria-label={`Inspect ${label} ${idx + 1} in floating viewer`}
+            title="Click to inspect image"
+            className={`block ${sizeClass} border border-primary bg-surface-container-lowest p-0.5 overflow-hidden hover:shadow-[2px_2px_0px_#1d1b19] transition-shadow cursor-pointer`}
+          >
+            <img
+              src={imgUrl}
+              alt={`${label} ${idx + 1}`}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.parentElement.style.display = 'none';
+              }}
+              className="w-full h-full object-cover block"
+            />
+          </button>
+        ))}
+      </div>
+    );
+  };
+
+  const customerGalleryImages = (() => {
+    const base =
+      Array.isArray(analysisData?.reviewImages) && analysisData.reviewImages.length > 0
+        ? analysisData.reviewImages
+        : (() => {
+            const seen = new Set();
+            const derived = [];
+            for (const rev of reviews) {
+              for (const imgUrl of rev.images || []) {
+                if (!imgUrl || seen.has(imgUrl)) continue;
+                seen.add(imgUrl);
+                derived.push({
+                  url: imgUrl,
+                  platform: rev.platform || 'Store',
+                  reviewerName: rev.reviewerName || null,
+                  rating: typeof rev.rating === 'number' ? rev.rating : null,
+                  title: rev.title || null,
+                  reviewUrl: rev.url || null,
+                });
+              }
+            }
+            return derived;
+          })();
+    return base.filter((item) => item?.url && !brokenGalleryUrls[item.url]);
+  })();
+
+  const galleryPlatforms = [...new Set(customerGalleryImages.map((img) => img.platform).filter(Boolean))];
+  const filteredGalleryImages =
+    galleryFilter === 'ALL'
+      ? customerGalleryImages
+      : customerGalleryImages.filter((img) => img.platform === galleryFilter);
+
+  const productImageUrl = analysisData?.productImage || null;
   const summaryText = analysis?.summary || '';
-  const summaryLeadChar = summaryText ? summaryText.charAt(0) : '';
-  const summaryRest = summaryText ? summaryText.slice(1) : '';
   const skippedNonEnglish = Number(analysisData?.skippedNonEnglish || 0);
   const todayIso = new Date().toISOString().slice(0, 10);
 
@@ -495,13 +624,39 @@ export default function AnalyzePage() {
             </div>
 
             <div className="border-b-[1.5px] border-primary pb-space-md pt-space-xs flex flex-col lg:flex-row lg:items-end justify-between gap-space-md">
-              <div className="max-w-4xl">
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest block mb-1 dossier-text-line">
-                  SUBJECT ENTITY UNDER INVESTIGATION
-                </span>
-                <h1 className="font-display-xl text-[36px] md:text-[60px] lg:text-[72px] leading-[0.95] text-primary tracking-[-0.03em] font-extrabold uppercase m-0 break-words dossier-text-line dossier-line-delay-1">
-                  {analysisData.name || currentSearchTerm}
-                </h1>
+              <div className="flex items-start sm:items-end gap-space-md max-w-4xl min-w-0">
+                {productImageUrl && !imageFailed && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openImageModal({
+                        url: productImageUrl,
+                        title: analysisData.name || currentSearchTerm,
+                        platform: 'Product Reference',
+                        reviewUrl: sources.find((s) => s.hasVerifiedListing)?.url || analysisData?.url || null,
+                      })
+                    }
+                    aria-label={`Inspect ${analysisData.name || currentSearchTerm} product photo in floating viewer`}
+                    title="Click to inspect product image"
+                    className="w-20 h-20 sm:w-24 sm:h-24 lg:w-28 lg:h-28 shrink-0 border-[1.5px] border-primary bg-surface-container-lowest p-1.5 shadow-[3px_3px_0px_#000000] hover:shadow-[4px_4px_0px_#000000] flex items-center justify-center overflow-hidden cursor-pointer relative group"
+                  >
+                    <img
+                      src={productImageUrl}
+                      alt={`${analysisData.name || currentSearchTerm} product photo`}
+                      referrerPolicy="no-referrer"
+                      onError={() => setImageFailed(true)}
+                      className="w-full h-full object-contain"
+                    />
+                  </button>
+                )}
+                <div className="min-w-0">
+                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest block mb-1 dossier-text-line">
+                    SUBJECT ENTITY UNDER INVESTIGATION
+                  </span>
+                  <h1 className="font-display-xl text-[36px] md:text-[60px] lg:text-[72px] leading-[0.95] text-primary tracking-[-0.03em] font-extrabold uppercase m-0 break-words dossier-text-line dossier-line-delay-1">
+                    {analysisData.name || currentSearchTerm}
+                  </h1>
+                </div>
               </div>
               <div className="font-label-md text-label-md text-on-surface-variant max-w-sm lg:text-right border-l-2 lg:border-l-0 lg:border-r-2 border-secondary-container pl-space-sm lg:pl-0 lg:pr-space-sm py-1 dossier-text-line dossier-line-delay-2">
                 {reviews.length > 0 ? (
@@ -602,12 +757,11 @@ export default function AnalyzePage() {
                     <span className="font-label-sm text-label-sm text-outline">LOC: /DOSSIER/SYNTH_LOCAL.TXT</span>
                   </div>
                   {summaryText ? (
-                    <p className="font-body-quote text-body-quote text-on-surface leading-relaxed text-justify">
-                      <span className="float-left text-[56px] leading-[46px] pr-2 pt-1 font-headline-lg font-extrabold text-primary">
-                        {summaryLeadChar}
-                      </span>
-                      {summaryRest}
-                    </p>
+                    <div className="pl-3.5 dossier-quote-bar">
+                      <p className="font-body-quote text-[16px] md:text-[17px] text-on-surface leading-relaxed m-0">
+                        {summaryText}
+                      </p>
+                    </div>
                   ) : (
                     <p className="font-body-md text-body-md text-on-surface-variant">
                       No narrative summary available for this dataset.
@@ -1059,7 +1213,7 @@ export default function AnalyzePage() {
                                     VERIFIED BUYER
                                   </span>
                                 )}
-                                {positiveReviewObj.hasImages && (
+                                {(positiveReviewObj.hasImages || positiveReviewObj.images?.length > 0) && (
                                   <span className="px-1.5 py-0.5 border border-outline font-label-sm text-label-sm uppercase text-outline">
                                     PHOTOS ATTACHED
                                   </span>
@@ -1082,6 +1236,12 @@ export default function AnalyzePage() {
                                 “{positiveReviewObj.content || positiveReviewObj.text}”
                               </p>
                             </div>
+                            {renderReviewImages(
+                              positiveReviewObj.images,
+                              'Positive review customer photo',
+                              undefined,
+                              positiveReviewObj
+                            )}
                           </div>
 
                           <div className="mt-space-md pt-space-sm border-t border-outline-variant flex flex-wrap items-center justify-between gap-2">
@@ -1124,6 +1284,11 @@ export default function AnalyzePage() {
                                     VERIFIED BUYER
                                   </span>
                                 )}
+                                {(negativeReviewObj.hasImages || negativeReviewObj.images?.length > 0) && (
+                                  <span className="px-1.5 py-0.5 border border-outline font-label-sm text-label-sm uppercase text-outline">
+                                    PHOTOS ATTACHED
+                                  </span>
+                                )}
                               </div>
                               <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">
                                 {negativeReviewObj.platform || 'Store'}
@@ -1142,6 +1307,12 @@ export default function AnalyzePage() {
                                 “{negativeReviewObj.content || negativeReviewObj.text}”
                               </p>
                             </div>
+                            {renderReviewImages(
+                              negativeReviewObj.images,
+                              'Negative review customer photo',
+                              undefined,
+                              negativeReviewObj
+                            )}
                           </div>
 
                           <div className="mt-space-md pt-space-sm border-t border-outline-variant flex flex-wrap items-center justify-between gap-2">
@@ -1207,6 +1378,11 @@ export default function AnalyzePage() {
                                         VERIFIED BUYER
                                       </span>
                                     )}
+                                    {(rev.hasImages || rev.images?.length > 0) && (
+                                      <span className="px-1 border border-outline text-outline font-bold">
+                                        PHOTOS
+                                      </span>
+                                    )}
                                   </div>
                                   <span className="text-on-surface-variant uppercase">
                                     {rev.platform || 'Store'}
@@ -1221,6 +1397,7 @@ export default function AnalyzePage() {
                                 <p className="font-body-md text-[13.5px] md:text-[14px] leading-relaxed text-on-surface italic m-0">
                                   “{rev.content || rev.text}”
                                 </p>
+                                {renderReviewImages(rev.images, `Review #${idx + 1} customer photo`, 'w-14 h-14', rev)}
                                 <div className="flex flex-wrap items-center justify-between gap-2 font-label-sm text-label-sm text-outline">
                                   <span>
                                     {rev.reviewerName || 'Verified Customer'}
@@ -1246,6 +1423,91 @@ export default function AnalyzePage() {
                   )}
                 </section>
               )}
+
+              {/* DEDICATED SECTION: CUSTOMER REVIEW PHOTOGRAPHY */}
+              <section
+                aria-labelledby="review-photography-heading"
+                className="flex flex-col gap-space-sm border-[1.5px] border-primary bg-surface-container-low p-space-md md:p-space-lg shadow-[4px_4px_0px_#1d1b19]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-space-sm border-b-[1.5px] border-primary pb-space-xs">
+                  <div>
+                    <span className="font-label-sm text-label-sm text-outline uppercase tracking-widest block">
+                      EVIDENCE ARCHIVE // CUSTOMER UPLOADS
+                    </span>
+                    <h2
+                      id="review-photography-heading"
+                      className="font-headline-lg text-headline-lg uppercase text-primary m-0"
+                    >
+                      CUSTOMER REVIEW PHOTOGRAPHY [ {customerGalleryImages.length} ]
+                    </h2>
+                  </div>
+
+                  {customerGalleryImages.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter customer photos by store">
+                      {['ALL', ...galleryPlatforms].map((plat) => (
+                        <button
+                          key={plat}
+                          type="button"
+                          onClick={() => setGalleryFilter(plat)}
+                          aria-pressed={galleryFilter === plat}
+                          className={`px-2 py-1 border border-primary font-label-sm text-label-sm uppercase cursor-pointer ${
+                            galleryFilter === plat
+                              ? 'bg-primary text-primary-fixed font-bold'
+                              : 'bg-surface-container-lowest text-primary hover:bg-surface-container'
+                          }`}
+                        >
+                          {plat === 'ALL'
+                            ? `ALL (${customerGalleryImages.length})`
+                            : `${plat} (${customerGalleryImages.filter((i) => i.platform === plat).length})`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {filteredGalleryImages.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-space-sm">
+                    {filteredGalleryImages.map((item, idx) => (
+                      <button
+                        key={`${item.url}-${idx}`}
+                        type="button"
+                        onClick={() => openImageModal(item)}
+                        aria-label={`Open ${item.platform} customer photo ${idx + 1} in floating viewer`}
+                        className="border-[1.5px] border-primary bg-surface-container-lowest p-1.5 flex flex-col gap-1.5 text-left hover:shadow-[3px_3px_0px_#1d1b19] hover:-translate-x-[1px] hover:-translate-y-[1px] transition-all cursor-pointer group"
+                      >
+                        <div className="w-full aspect-square bg-surface border border-outline-variant overflow-hidden flex items-center justify-center">
+                          <img
+                            src={item.url}
+                            alt={
+                              item.title
+                                ? `${item.platform} customer photo: ${item.title}`
+                                : `${item.platform} customer review photo ${idx + 1}`
+                            }
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenGalleryUrls((prev) => ({ ...prev, [item.url]: true }))
+                            }
+                            className="w-full h-full object-cover block group-hover:scale-[1.03] transition-transform"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-1 font-label-sm text-[10px] uppercase">
+                          <span className="px-1 bg-primary text-primary-fixed font-bold truncate">
+                            {item.platform || 'STORE'}
+                          </span>
+                          <span className="text-outline truncate">
+                            {typeof item.rating === 'number' ? `★ ${item.rating.toFixed(1)}` : 'PHOTO'}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="font-body-md text-body-md text-on-surface-variant m-0">
+                    No customer-uploaded review photos were present in the retrieved Amazon or Flipkart listings for this product.
+                  </p>
+                )}
+              </section>
             </>
           )}
 
@@ -1282,6 +1544,157 @@ export default function AnalyzePage() {
           </section>
         </>
       )}
+
+      {/* FLOATING SAME-TAB IMAGE MODAL (<dialog> per modern top-layer & light-dismiss rules) */}
+      <dialog
+        ref={imageDialogRef}
+        closedby="any"
+        aria-labelledby="dossier-image-modal-title"
+        className="dossier-image-dialog"
+        onClose={() => {
+          if (imageDialogRef.current) {
+            imageDialogRef.current.returnValue = '';
+          }
+          setActiveModalImage(null);
+          setModalImageSrc('');
+          setModalZoom(1);
+          setModalBaseSize(null);
+        }}
+        onPointerDown={(e) => {
+          if (!('closedBy' in HTMLDialogElement.prototype) && imageDialogRef.current) {
+            const r = imageDialogRef.current.getBoundingClientRect();
+            backdropPressOutsideRef.current =
+              e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+          }
+        }}
+        onPointerUp={(e) => {
+          if (!('closedBy' in HTMLDialogElement.prototype) && imageDialogRef.current && backdropPressOutsideRef.current) {
+            const r = imageDialogRef.current.getBoundingClientRect();
+            const outside =
+              e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+            backdropPressOutsideRef.current = false;
+            if (outside) {
+              imageDialogRef.current.close();
+            }
+          }
+        }}
+      >
+        {activeModalImage && (
+          <div className="border-[2px] border-primary bg-surface-container-low shadow-[8px_8px_0px_#1d1b19] flex flex-col">
+            <div className="bg-primary text-primary-fixed px-space-md py-space-sm flex flex-wrap items-center justify-between gap-space-sm">
+              <h1
+                id="dossier-image-modal-title"
+                className="font-label-md text-label-md font-bold uppercase tracking-wider m-0 truncate"
+              >
+                EXHIBIT VIEW // {activeModalImage.platform || 'IMAGE'}
+              </h1>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center border border-primary-fixed bg-primary-container" role="group" aria-label="Image zoom controls">
+                  <button
+                    type="button"
+                    disabled={modalZoom <= 1}
+                    onClick={() => setModalZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
+                    aria-label="Zoom out"
+                    className="px-2 py-1 text-primary-fixed font-label-sm text-label-sm font-bold hover:bg-inverse-surface disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalZoom(1)}
+                    aria-label="Reset zoom to 100%"
+                    title="Reset zoom"
+                    className="px-2 py-1 border-x border-primary-fixed text-primary-fixed font-label-sm text-label-sm font-bold hover:bg-inverse-surface cursor-pointer min-w-[54px] text-center"
+                  >
+                    {Math.round(modalZoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    disabled={modalZoom >= 3}
+                    onClick={() => setModalZoom((z) => Math.min(3, Number((z + 0.5).toFixed(1))))}
+                    aria-label="Zoom in"
+                    className="px-2 py-1 text-primary-fixed font-label-sm text-label-sm font-bold hover:bg-inverse-surface disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    +
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => imageDialogRef.current?.close()}
+                  aria-label="Close image viewer"
+                  className="px-2.5 py-1 bg-secondary-container text-primary border border-primary-fixed font-label-sm text-label-sm font-extrabold uppercase tracking-wider hover:bg-secondary-fixed cursor-pointer"
+                >
+                  CLOSE [✕]
+                </button>
+              </div>
+            </div>
+
+            <div className="p-space-md bg-surface-container-lowest flex h-[65vh] overflow-auto">
+              {!modalImageFailed ? (
+                <img
+                  src={modalImageSrc || activeModalImage.url}
+                  alt={activeModalImage.title || 'Enlarged dossier exhibit'}
+                  referrerPolicy="no-referrer"
+                  onLoad={(e) => {
+                    if (!modalBaseSize || modalZoom === 1) {
+                      setModalBaseSize({
+                        w: e.currentTarget.clientWidth,
+                        h: e.currentTarget.clientHeight,
+                      });
+                    }
+                  }}
+                  onClick={() => setModalZoom((z) => (z > 1 ? 1 : 2))}
+                  onError={() => {
+                    if (modalImageSrc && modalImageSrc !== activeModalImage.url) {
+                      setModalImageSrc(activeModalImage.url);
+                    } else {
+                      setModalImageFailed(true);
+                    }
+                  }}
+                  style={
+                    modalZoom > 1 && modalBaseSize?.w
+                      ? {
+                          width: `${Math.round(modalBaseSize.w * modalZoom)}px`,
+                          height: 'auto',
+                          maxWidth: 'none',
+                          maxHeight: 'none',
+                        }
+                      : undefined
+                  }
+                  className="m-auto max-h-full max-w-full w-auto h-auto object-contain border border-outline-variant cursor-pointer"
+                />
+              ) : (
+                <p className="m-auto font-label-sm text-label-sm text-error uppercase">
+                  UNABLE TO LOAD IMAGE DIRECTLY FROM STOREFRONT CDN.
+                </p>
+              )}
+            </div>
+
+            <div className="px-space-md py-space-sm border-t border-primary bg-surface-container flex flex-wrap items-center justify-between gap-2 font-label-sm text-label-sm">
+              <div className="text-on-surface uppercase truncate max-w-xl">
+                {typeof activeModalImage.rating === 'number' && (
+                  <span className="font-bold text-primary mr-2">★ {activeModalImage.rating.toFixed(1)}</span>
+                )}
+                {activeModalImage.reviewerName && (
+                  <span className="text-outline mr-2">BY: {activeModalImage.reviewerName} ·</span>
+                )}
+                <span>{activeModalImage.title || 'Customer Evidence Image'}</span>
+              </div>
+              {activeModalImage.reviewUrl && (
+                <a
+                  href={activeModalImage.reviewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-primary hover:underline uppercase shrink-0"
+                >
+                  Open original storefront page ↗
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }

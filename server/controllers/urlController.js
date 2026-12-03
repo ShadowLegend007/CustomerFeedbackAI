@@ -56,13 +56,21 @@ async function analyzeUrl(req, res) {
 
     let rawReviews = [];
     let productName = 'Unknown Product';
+    let productImage = null;
+    let galleryImages = [];
 
     if (hostname.includes('amazon')) {
       productName = await extractProductNameFromUrl(productUrl);
-      rawReviews = await scrapeAmazonReviewsFromUrl(productUrl);
+      const amzRes = await scrapeAmazonReviewsFromUrl(productUrl);
+      rawReviews = amzRes.reviews || [];
+      productImage = amzRes.productImage || null;
+      galleryImages = amzRes.galleryImages || [];
     } else if (hostname.includes('flipkart')) {
       productName = await extractProductNameFromUrl(productUrl);
-      rawReviews = await scrapeFlipkartReviewsFromUrl(productUrl);
+      const fkRes = await scrapeFlipkartReviewsFromUrl(productUrl);
+      rawReviews = fkRes.reviews || [];
+      productImage = fkRes.productImage || null;
+      galleryImages = fkRes.galleryImages || [];
     } else {
       const result = await scrapeGenericReviewsFromUrl(productUrl);
       productName = result.productName;
@@ -82,8 +90,10 @@ async function analyzeUrl(req, res) {
     const prelimPayload = buildAnalysisResponse({
       name: productName,
       url: cleanUrl,
+      productImage,
       rawReviews,
       sources: [],
+      galleryImages,
     });
 
     const sources = [

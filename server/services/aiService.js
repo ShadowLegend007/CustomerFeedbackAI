@@ -8,12 +8,67 @@ function getMinVerifiedReviews() {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 5;
 }
 
+function collectReviewImagesGallery(verifiedReviews = [], galleryImages = [], maxTotal = 24) {
+  const byPlatform = new Map();
+  const seenUrls = new Set();
+
+  const pushToBucket = (item) => {
+    if (!item?.url || seenUrls.has(item.url)) return;
+    seenUrls.add(item.url);
+    const plat = item.platform || 'Store';
+    if (!byPlatform.has(plat)) byPlatform.set(plat, []);
+    byPlatform.get(plat).push(item);
+  };
+
+  for (const rev of verifiedReviews) {
+    if (!Array.isArray(rev.images)) continue;
+    for (const url of rev.images) {
+      pushToBucket({
+        url,
+        platform: rev.platform || 'Store',
+        reviewerName: rev.reviewerName || null,
+        rating: typeof rev.rating === 'number' ? rev.rating : null,
+        title: rev.title || null,
+        reviewUrl: rev.url || null,
+      });
+    }
+  }
+
+  for (const item of galleryImages || []) {
+    pushToBucket({
+      url: item.url,
+      platform: item.platform || 'Store',
+      reviewerName: null,
+      rating: null,
+      title: item.platform ? `${item.platform} Customer Photo` : 'Customer Photo',
+      reviewUrl: item.sourceUrl || null,
+    });
+  }
+
+  // Round-robin interleave platforms so Amazon and Flipkart photos appear side-by-side
+  const buckets = [...byPlatform.values()];
+  const result = [];
+  for (let i = 0; result.length < maxTotal; i++) {
+    let added = false;
+    for (const bucket of buckets) {
+      if (i < bucket.length && result.length < maxTotal) {
+        result.push(bucket[i]);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+  return result;
+}
+
 function buildAnalysisResponse({
   name,
   url,
+  productImage = null,
   rawReviews = [],
   sources = [],
   extraSkippedNonEnglish = 0,
+  galleryImages = [],
 }) {
   const { reviews: verifiedReviews, skippedNonEnglish } = filterVerifiedCustomerReviewsWithStats(rawReviews);
   const totalSkippedNonEnglish = skippedNonEnglish + (Number(extraSkippedNonEnglish) || 0);
@@ -30,6 +85,9 @@ function buildAnalysisResponse({
   const analysis = hasSufficient
     ? analyzeCustomerFeedbackML(verifiedReviews, name)
     : null;
+  const reviewImages = hasSufficient
+    ? collectReviewImagesGallery(verifiedReviews, galleryImages)
+    : [];
 
   return {
     status,
@@ -37,6 +95,8 @@ function buildAnalysisResponse({
     skippedNonEnglish: totalSkippedNonEnglish,
     name,
     ...(url ? { url } : {}),
+    productImage: productImage || null,
+    reviewImages,
     reviews: verifiedReviews,
     platformCounts,
     sources,

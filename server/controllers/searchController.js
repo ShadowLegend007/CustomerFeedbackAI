@@ -121,11 +121,19 @@ async function searchProduct(req, res) {
       (amazonData.meta?.skippedNonEnglish || 0) +
       (flipkartData.meta?.skippedNonEnglish || 0);
 
+    const productImage = amazonData.meta?.imageUrl || flipkartData.meta?.imageUrl || null;
+    const galleryImages = [
+      ...(flipkartData.meta?.galleryImages || []),
+      ...(amazonData.meta?.galleryImages || []),
+    ];
+
     const prelimPayload = buildAnalysisResponse({
       name: productName,
+      productImage,
       rawReviews,
       sources: [],
       extraSkippedNonEnglish,
+      galleryImages,
     });
 
     const sources = [

@@ -197,40 +197,80 @@ try {
 }
 
 // -------------------------------------------------------------
-// 2. Dynamic Noun-Phrase & Clause-Level Aspect Sentiment Extraction
-// Discovers real product aspects dynamically from buyer reviews (no rigid phone-only buckets)
+// 2. Product-Feature Verification & Dynamic Aspect Extraction
+// Extracts genuine features/components belonging to the product category
 // -------------------------------------------------------------
 const NON_ASPECT_NOUNS = new Set([
   'product', 'products', 'item', 'items', 'unit', 'units', 'device', 'devices',
   'gadget', 'gadgets', 'thing', 'things', 'stuff', 'lot', 'lots', 'bit', 'way',
   'time', 'times', 'day', 'days', 'week', 'weeks', 'month', 'months', 'year', 'years',
-  'hour', 'hours', 'minute', 'minutes', 'today', 'yesterday', 'purchase', 'order',
-  'review', 'reviews', 'buyer', 'buyers', 'user', 'users', 'customer', 'customers',
-  'people', 'person', 'someone', 'everyone', 'anyone', 'everything', 'nothing', 'something',
+  'hour', 'hours', 'minute', 'minutes', 'today', 'yesterday', 'morning', 'evening', 'night',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'first', 'second', 'third', 'last', 'next', 'limit', 'limits', 'battle', 'thanks', 'thank',
+  'purchase', 'order', 'review', 'reviews', 'buyer', 'buyers', 'user', 'users',
+  'customer', 'customers', 'people', 'person', 'someone', 'everyone', 'anyone',
+  'everything', 'nothing', 'something', 'friend', 'friends', 'man', 'woman', 'guy', 'guys',
   'issue', 'issues', 'problem', 'problems', 'flaw', 'flaws', 'complaint', 'complaints',
   'experience', 'reason', 'reasons', 'part', 'parts', 'aspect', 'aspects', 'feature', 'features',
   'quality', 'option', 'options', 'choice', 'alternative', 'alternatives', 'segment', 'level',
+  'type', 'kind', 'sort', 'side', 'top', 'end', 'start', 'point', 'case', 'fact', 'number',
+  'brand', 'company', 'seller', 'thought', 'thoughts', 'idea', 'claim', 'claims', 'comparison',
   'amazon', 'flipkart', 'store', 'india', 'spain', 'home', 'office', 'work', 'use', 'usage',
+  'excel', 'file', 'files', 'sheet', 'sheets', 'youtube', 'shorts', 'channel', 'video',
   'pros', 'cons', 'verdict', 'summary', 'stars', 'star', 'rating', 'ratings',
-  'phone', 'phones', 'smartphone', 'smartphones', 'mobile', 'mobiles',
-  'headphone', 'headphones', 'headset', 'earbud', 'earbuds', 'earphone', 'earphones',
-  'laptop', 'laptops', 'notebook', 'computer', 'pc', 'keyboard', 'keyboards',
-  'car', 'cars', 'vehicle', 'vehicles', 'bike', 'bikes', 'watch', 'watches',
+  'phone', 'phones', 'smartphone', 'smartphones', 'mobile', 'mobiles', 'handset',
+  'mouse', 'mice', 'tablet', 'tablets', 'ipad', 'pad', 'monitor', 'monitors',
+  'router', 'trimmer', 'blender', 'printer', 'tv', 'dashcam', 'chair', 'table', 'desk',
+  'headphone', 'headphones', 'headset', 'headsets', 'earbud', 'earbuds', 'earphone', 'earphones',
+  'laptop', 'laptops', 'notebook', 'notebooks', 'macbook', 'computer', 'pc', 'keyboard', 'keyboards',
+  'car', 'cars', 'vehicle', 'vehicles', 'bike', 'bikes', 'scooter', 'watch', 'watches', 'smartwatch',
   'money', 'rupees', 'dollars', 'bucks', 'rs', 'inr', 'usd',
   'good', 'great', 'best', 'worst', 'bad', 'poor', 'nice', 'awesome', 'fine', 'excellent',
   'airplane', 'cabin', 'flight', 'flights', 'roar', 'weather', 'session', 'sessions',
-  'bump', 'bumps', 'pothole', 'potholes', 'morning', 'evening', 'night', 'rain', 'cold',
-  'courier', 'bag', 'room', 'table', 'desk', 'hand', 'hands', 'ear', 'ears', 'life',
+  'bump', 'bumps', 'pothole', 'potholes', 'rain', 'cold',
+  'courier', 'bag', 'room', 'hand', 'hands', 'ear', 'ears', 'life', 'thumb',
   'blocks', 'feels', 'works', 'lasts', 'inspires', 'takes', 'makes', 'keeps', 'looks', 'runs',
-  'rumour', 'rumours', 'rumor', 'rumors', 'confidence', 'pbt',
+  'rumour', 'rumours', 'rumor', 'rumors', 'confidence', 'pbt', 'c',
 ]);
 
-const BIGRAM_SECOND_WHITELIST = new Set(['quality', 'life', 'comfort', 'speed', 'pickup', 'clearance', 'controls', 'cancellation']);
+const HARDWARE_ACRONYMS = new Set([
+  'anc', 'enc', 'dpi', 'usb', 'hdr', 'oled', 'lcd', 'ram', 'ssd', 'cpu', 'gpu', 'gps', 'abs', 'fps', 'rgb', 'led', 'bt',
+]);
+
+const BIGRAM_SECOND_WHITELIST = new Set([
+  'quality', 'life', 'backup', 'management', 'comfort', 'speed', 'pickup', 'clearance',
+  'controls', 'cancellation', 'wheel', 'scroll', 'scrolling', 'charging', 'clicks', 'buttons',
+  'switches', 'tracking', 'sensor', 'feel', 'refinement', 'mileage', 'screen', 'isolation', 'mode',
+]);
 
 const ADJ_ASPECT_MODIFIERS = new Set([
   'noise', 'active', 'fast', 'quick', 'wireless', 'mechanical', 'linear', 'tactile',
   'low', 'high', 'thermal', 'ground', 'touch', 'audio', 'video', 'build', 'sound',
   'battery', 'display', 'screen', 'charging', 'fuel', 'ride', 'voice', 'call',
+  'horizontal', 'vertical', 'scroll', 'silent', 'side', 'power', 'type-c', 'usb-c',
+  'highway', 'infotainment', 'engine', 'ergonomic', 'typing',
+]);
+
+// Head nouns that genuinely represent hardware/product features, components, or service attributes
+const FEATURE_HEAD_NOUNS = new Set([
+  'battery', 'life', 'backup', 'charging', 'power', 'management',
+  'wheel', 'scroll', 'scrolling', 'sensor', 'dpi', 'tracking', 'glide', 'feet', 'skates',
+  'switch', 'switches', 'keycap', 'keycaps', 'key', 'keys', 'button', 'buttons', 'click', 'clicks',
+  'trackpad', 'touchpad', 'joystick', 'knob', 'crown',
+  'sound', 'audio', 'bass', 'treble', 'vocals', 'anc', 'cancellation', 'isolation', 'mic', 'microphone',
+  'speaker', 'speakers', 'loudness', 'volume',
+  'display', 'screen', 'panel', 'brightness', 'resolution', 'refresh', 'colors', 'contrast',
+  'camera', 'lens', 'autofocus', 'stabilization', 'photos', 'recording',
+  'build', 'design', 'ergonomics', 'comfort', 'fit', 'grip', 'weight', 'size', 'finish',
+  'material', 'materials', 'durability', 'hinge', 'portability',
+  'port', 'ports', 'cable', 'dongle', 'connectivity', 'bluetooth', 'wifi', 'pairing', 'multipoint',
+  'latency', 'lag', 'performance', 'speed', 'processor', 'chip', 'ram', 'memory', 'storage', 'ssd',
+  'thermals', 'heating', 'cooling', 'fan', 'software', 'app', 'drivers', 'driver', 'firmware', 'macros',
+  'backlight', 'backlighting', 'rgb', 'lighting',
+  'engine', 'refinement', 'pickup', 'mileage', 'suspension', 'brakes', 'tyres', 'steering',
+  'gearbox', 'clutch', 'infotainment', 'clearance', 'seat', 'seats', 'headrest',
+  'earcups', 'earpads', 'headband', 'strap', 'band', 'bezel', 'stand', 'mount', 'suction', 'filter',
+  'motor', 'blades', 'price', 'value', 'delivery', 'packaging', 'warranty', 'support', 'service',
 ]);
 
 const ASPECT_ALIAS_MAP = new Map([
@@ -239,6 +279,7 @@ const ASPECT_ALIAS_MAP = new Map([
   ['noise canceling', 'noise cancellation'],
   ['noise cancelling', 'noise cancellation'],
   ['active noise', 'noise cancellation'],
+  ['active noise cancellation', 'noise cancellation'],
   ['isolation', 'noise isolation'],
   ['mic', 'microphone'],
   ['microphones', 'microphone'],
@@ -247,8 +288,46 @@ const ASPECT_ALIAS_MAP = new Map([
   ['audio quality', 'sound quality'],
   ['battery', 'battery life'],
   ['batteries', 'battery life'],
+  ['battery backup', 'battery life'],
+  ['power', 'power management'],
+  ['power management', 'power management'],
+  ['power saving', 'power management'],
   ['charging speed', 'charging'],
+  ['fast charging', 'charging'],
+  ['wireless charging', 'charging'],
+  ['type-c charging', 'charging'],
+  ['type c charging', 'charging'],
+  ['usb-c charging', 'charging'],
   ['charger', 'charging'],
+  ['scroll', 'scroll wheel'],
+  ['scrolling', 'scroll wheel'],
+  ['scroll wheel', 'scroll wheel'],
+  ['horizontal scroll', 'scroll wheel'],
+  ['horizontal scroll wheel', 'scroll wheel'],
+  ['vertical scroll', 'scroll wheel'],
+  ['vertical scrolling', 'scroll wheel'],
+  ['click', 'buttons & clicks'],
+  ['clicks', 'buttons & clicks'],
+  ['silent clicks', 'buttons & clicks'],
+  ['button', 'buttons & clicks'],
+  ['buttons', 'buttons & clicks'],
+  ['side buttons', 'buttons & clicks'],
+  ['dpi', 'sensor & dpi'],
+  ['sensor', 'sensor & dpi'],
+  ['tracking', 'sensor & dpi'],
+  ['glide', 'glide & feet'],
+  ['feet', 'glide & feet'],
+  ['skates', 'glide & feet'],
+  ['grip', 'comfort & ergonomics'],
+  ['ergonomic', 'comfort & ergonomics'],
+  ['ergonomics', 'comfort & ergonomics'],
+  ['bluetooth', 'connectivity'],
+  ['wireless', 'connectivity'],
+  ['dongle', 'connectivity'],
+  ['pairing', 'connectivity'],
+  ['connection', 'connectivity'],
+  ['connectivity', 'connectivity'],
+  ['multipoint', 'connectivity'],
   ['build', 'build quality'],
   ['earcup', 'earcups'],
   ['earpad', 'earpads'],
@@ -256,10 +335,13 @@ const ASPECT_ALIAS_MAP = new Map([
   ['ear cushions', 'earpads'],
   ['keycap', 'keycaps'],
   ['switch', 'switches'],
+  ['backlight', 'backlighting'],
+  ['rgb', 'backlighting'],
   ['price', 'price & value'],
   ['pricing', 'price & value'],
   ['value', 'price & value'],
   ['value money', 'price & value'],
+  ['value for money', 'price & value'],
   ['comfort', 'comfort & fit'],
   ['comfortable', 'comfort & fit'],
   ['fit', 'comfort & fit'],
@@ -278,7 +360,96 @@ const ASPECT_ALIAS_MAP = new Map([
   ['camera', 'camera & photos'],
   ['screen', 'display & screen'],
   ['display', 'display & screen'],
+  ['delivery', 'delivery & support'],
+  ['packaging', 'delivery & support'],
+  ['warranty', 'delivery & support'],
+  ['customer service', 'delivery & support'],
 ]);
+
+const COMPOUND_FEATURE_PHRASES = [
+  'horizontal scroll wheel',
+  'horizontal scroll',
+  'vertical scrolling',
+  'vertical scroll',
+  'scroll wheel',
+  'type-c charging',
+  'type c charging',
+  'usb-c charging',
+  'fast charging',
+  'wireless charging',
+  'power management',
+  'battery backup',
+  'battery life',
+  'active noise cancellation',
+  'noise cancellation',
+  'noise cancelling',
+  'noise isolation',
+  'mechanical switches',
+  'typing feel',
+  'build quality',
+  'sound quality',
+  'value for money',
+  'highway mileage',
+  'engine refinement',
+  'infotainment screen',
+  'ground clearance',
+  'side buttons',
+  'silent clicks',
+  'customer service',
+];
+
+const CATEGORY_SIGNALS = {
+  mouse: ['mouse', 'mice', 'scroll wheel', 'horizontal scroll', 'vertical scrolling', 'dpi', 'mousepad'],
+  keyboard: ['keyboard', 'keycaps', 'keycap', 'mechanical switches', 'gasket', 'tkl', 'tenkeyless', 'typing feel'],
+  audio: ['headphone', 'headphones', 'earbud', 'earbuds', 'earphone', 'earphones', 'headset', 'earcups', 'earpads', 'anc', 'noise cancellation', 'tws'],
+  automotive: ['car', 'vehicle', 'suv', 'sedan', 'hatchback', 'engine', 'mileage', 'highway mileage', 'suspension', 'brakes', 'ground clearance', 'infotainment', 'gearbox', 'tyres', 'dashcam'],
+  laptop: ['laptop', 'notebook', 'macbook', 'ultrabook', 'trackpad', 'touchpad', 'fan noise', 'hinge'],
+  phone: ['phone', 'smartphone', 'iphone', 'galaxy', 'oneplus', 'pixel', 'redmi', 'realme', '5g', 'megapixel'],
+  tablet: ['tablet', 'ipad', 'stylus'],
+  watch: ['smartwatch', 'watch', 'dial', 'strap', 'spo2', 'heart rate'],
+};
+
+const CATEGORY_SELF_NOUNS = {
+  mouse: new Set(['mouse', 'mice']),
+  keyboard: new Set(['keyboard', 'keyboards']),
+  audio: new Set(['headphone', 'headphones', 'headset', 'headsets', 'earbud', 'earbuds', 'earphone', 'earphones', 'tws']),
+  automotive: new Set(['car', 'cars', 'vehicle', 'vehicles', 'suv', 'sedan', 'hatchback', 'bike', 'bikes', 'scooter']),
+  laptop: new Set(['laptop', 'laptops', 'notebook', 'notebooks', 'macbook']),
+  phone: new Set(['phone', 'phones', 'smartphone', 'smartphones', 'mobile', 'mobiles', 'handset']),
+  tablet: new Set(['tablet', 'tablets', 'ipad', 'pad']),
+  watch: new Set(['watch', 'watches', 'smartwatch', 'smartwatches']),
+};
+
+const CATEGORY_INCOMPATIBLE_FEATURES = {
+  mouse: new Set(['engine', 'engine refinement', 'mileage', 'highway mileage', 'brakes', 'tyres', 'suspension', 'ground clearance', 'steering', 'gearbox', 'clutch', 'infotainment screen', 'camera & photos', 'keycaps', 'mechanical switches', 'earcups', 'earpads', 'noise cancellation', 'noise isolation']),
+  keyboard: new Set(['engine', 'engine refinement', 'mileage', 'highway mileage', 'brakes', 'tyres', 'suspension', 'ground clearance', 'steering', 'gearbox', 'clutch', 'infotainment screen', 'camera & photos', 'earcups', 'earpads', 'scroll wheel', 'sensor & dpi', 'glide & feet', 'noise cancellation']),
+  audio: new Set(['engine', 'engine refinement', 'mileage', 'highway mileage', 'brakes', 'tyres', 'suspension', 'ground clearance', 'steering', 'gearbox', 'clutch', 'infotainment screen', 'camera & photos', 'keycaps', 'mechanical switches', 'scroll wheel', 'sensor & dpi', 'glide & feet']),
+  automotive: new Set(['keycaps', 'mechanical switches', 'scroll wheel', 'earcups', 'earpads', 'sensor & dpi', 'glide & feet', 'buttons & clicks']),
+  laptop: new Set(['engine', 'engine refinement', 'mileage', 'highway mileage', 'brakes', 'tyres', 'suspension', 'ground clearance', 'steering', 'gearbox', 'clutch', 'infotainment screen', 'earcups', 'earpads', 'scroll wheel', 'sensor & dpi', 'glide & feet']),
+  phone: new Set(['engine', 'engine refinement', 'mileage', 'highway mileage', 'brakes', 'tyres', 'suspension', 'ground clearance', 'steering', 'gearbox', 'clutch', 'infotainment screen', 'earcups', 'earpads', 'keycaps', 'mechanical switches', 'scroll wheel', 'sensor & dpi']),
+  tablet: new Set(['engine', 'engine refinement', 'mileage', 'highway mileage', 'brakes', 'tyres', 'suspension', 'ground clearance', 'steering', 'gearbox', 'clutch', 'infotainment screen', 'earcups', 'earpads', 'keycaps', 'mechanical switches', 'scroll wheel']),
+  watch: new Set(['engine', 'engine refinement', 'mileage', 'highway mileage', 'brakes', 'tyres', 'suspension', 'ground clearance', 'steering', 'gearbox', 'clutch', 'infotainment screen', 'keycaps', 'mechanical switches', 'scroll wheel', 'earcups', 'earpads']),
+};
+
+function inferProductCategory(productName = '', sentences = []) {
+  const scores = {};
+  const nameLower = String(productName || '').toLowerCase();
+  const bodyLower = sentences.map((s) => s.text.toLowerCase()).join(' ');
+
+  for (const [category, keywords] of Object.entries(CATEGORY_SIGNALS)) {
+    let score = 0;
+    for (const kw of keywords) {
+      const rx = new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
+      const nameHits = (nameLower.match(rx) || []).length;
+      const bodyHits = (bodyLower.match(rx) || []).length;
+      score += nameHits * 4 + bodyHits;
+    }
+    if (score > 0) scores[category] = score;
+  }
+
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  return ranked.length > 0 ? ranked[0][0] : 'general';
+}
 
 function formatAspectLabel(canonicalKey = '') {
   return canonicalKey
@@ -286,7 +457,7 @@ function formatAspectLabel(canonicalKey = '') {
     .filter(Boolean)
     .map((w) => {
       if (w === '&') return '&';
-      if (w === 'anc' || w === 'usb' || w === 'hdr' || w === 'oled' || w === 'lcd' || w === 'ram' || w === 'ssd' || w === 'gps' || w === 'rgb') {
+      if (w === 'anc' || w === 'enc' || w === 'usb' || w === 'hdr' || w === 'oled' || w === 'lcd' || w === 'ram' || w === 'ssd' || w === 'gps' || w === 'rgb' || w === 'dpi') {
         return w.toUpperCase();
       }
       return w.charAt(0).toUpperCase() + w.slice(1);
@@ -301,15 +472,44 @@ function getProductExcludedTerms(productName = '') {
   return new Set(words.filter((w) => w.length >= 2));
 }
 
-function normalizeAspectCandidate(phrase = '', productTokens = new Set()) {
+function isProductFeature(canonical = '', category = 'general') {
+  if (!canonical) return false;
+  const blockedForCategory = CATEGORY_INCOMPATIBLE_FEATURES[category];
+  if (blockedForCategory && blockedForCategory.has(canonical)) {
+    return false;
+  }
+  // Known mapped product feature canonical (includes '&' pairs like 'price & value')
+  for (const mappedVal of ASPECT_ALIAS_MAP.values()) {
+    if (canonical === mappedVal) return true;
+  }
+
+  const parts = canonical.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) {
+    return FEATURE_HEAD_NOUNS.has(parts[0]) && !NON_ASPECT_NOUNS.has(parts[0]);
+  }
+  if (parts.length === 2) {
+    const [first, second] = parts;
+    if (NON_ASPECT_NOUNS.has(first) || (NON_ASPECT_NOUNS.has(second) && !BIGRAM_SECOND_WHITELIST.has(second))) {
+      return false;
+    }
+    return FEATURE_HEAD_NOUNS.has(second);
+  }
+  return false;
+}
+
+function normalizeAspectCandidate(phrase = '', productTokens = new Set(), category = 'general') {
   const lower = String(phrase || '').toLowerCase().replace(/[^a-z0-9\s&-]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!lower || lower.length < 3 || /^\d+$/.test(lower)) return null;
 
   const words = lower.split(' ').filter(Boolean);
-  if (words.some((w) => productTokens.has(w))) return null;
+  const categorySelfNouns = CATEGORY_SELF_NOUNS[category];
+  if (words.some((w) => productTokens.has(w) || (categorySelfNouns && categorySelfNouns.has(w)))) {
+    return null;
+  }
 
   if (ASPECT_ALIAS_MAP.has(lower)) {
-    return ASPECT_ALIAS_MAP.get(lower);
+    const mapped = ASPECT_ALIAS_MAP.get(lower);
+    return isProductFeature(mapped, category) ? mapped : null;
   }
 
   if (words.length === 1 && (NON_ASPECT_NOUNS.has(lower) || Object.prototype.hasOwnProperty.call(DOMAIN_SENTIMENT_EXTRAS, lower))) {
@@ -323,7 +523,7 @@ function normalizeAspectCandidate(phrase = '', productTokens = new Set()) {
     }
   }
 
-  return lower;
+  return isProductFeature(lower, category) ? lower : null;
 }
 
 function scoreAspectClause(sentenceText, rawPhrase, fallbackScore) {
@@ -352,11 +552,25 @@ function scoreAspectClause(sentenceText, rawPhrase, fallbackScore) {
 
 function extractAspectSentiments(sentences, productName = '') {
   const productTokens = getProductExcludedTerms(productName);
+  const category = inferProductCategory(productName, sentences);
   const aspectMap = new Map();
 
   sentences.forEach((s) => {
+    const rawTextLower = String(s.text || '').toLowerCase();
     const rawWords = wordTokenizer.tokenize(s.text) || [];
     if (rawWords.length < 2) return;
+
+    const candidates = []; // { canonical, rawMatch }
+
+    // 1. Detect explicit multi-word product feature phrases first (prevents splitting 'Type-C Charging' or 'Horizontal Scroll Wheel')
+    for (const phrase of COMPOUND_FEATURE_PHRASES) {
+      if (rawTextLower.includes(phrase)) {
+        const canonical = normalizeAspectCandidate(phrase, productTokens, category);
+        if (canonical) {
+          candidates.push({ canonical, rawMatch: phrase });
+        }
+      }
+    }
 
     let tagged = null;
     if (posTagger) {
@@ -367,27 +581,30 @@ function extractAspectSentiments(sentences, productName = '') {
       }
     }
 
-    const candidates = []; // { canonical, rawMatch }
     const lowerWords = rawWords.map((w) => w.toLowerCase());
 
     if (tagged && tagged.length === rawWords.length) {
       for (let i = 0; i < tagged.length; i++) {
         const curTok = tagged[i].token.toLowerCase();
         const curTag = tagged[i].tag || '';
-        const isNoun = /^NN/.test(curTag);
+        const isProperNoun = /^NNP/.test(curTag) && !HARDWARE_ACRONYMS.has(curTok);
+        const isNoun = /^NN/.test(curTag) && !isProperNoun;
 
-        // Bigram aspect (NN + NN or modifier + NN)
+        // Bigram feature phrase (NN + NN/feature or modifier + NN/feature)
         if (i + 1 < tagged.length) {
           const nextTok = tagged[i + 1].token.toLowerCase();
           const nextTag = tagged[i + 1].tag || '';
+          const nextIsProper = /^NNP/.test(nextTag) && !HARDWARE_ACRONYMS.has(nextTok);
+          const nextIsNounOrFeature = (/^NN/.test(nextTag) && !nextIsProper) || FEATURE_HEAD_NOUNS.has(nextTok);
           if (
             curTok.length >= 2 &&
             nextTok.length >= 2 &&
-            /^NN/.test(nextTag) &&
+            !isProperNoun &&
+            nextIsNounOrFeature &&
             (isNoun || ADJ_ASPECT_MODIFIERS.has(curTok))
           ) {
             const rawPhrase = `${curTok} ${nextTok}`;
-            const canonical = normalizeAspectCandidate(rawPhrase, productTokens);
+            const canonical = normalizeAspectCandidate(rawPhrase, productTokens, category);
             if (canonical) {
               candidates.push({ canonical, rawMatch: rawPhrase });
               i++;
@@ -396,22 +613,26 @@ function extractAspectSentiments(sentences, productName = '') {
           }
         }
 
-        // Single-word noun or high-signal attribute token (skip verb "switches" unless plural after modifier)
+        // Skip product-type adjective modifiers (e.g. "wireless mouse", "wireless headphones")
+        const nextNounTok = tagged[i + 1]?.token?.toLowerCase();
+        if (curTok === 'wireless' && nextNounTok && (CATEGORY_SELF_NOUNS[category]?.has(nextNounTok) || NON_ASPECT_NOUNS.has(nextNounTok))) {
+          continue;
+        }
+        // Single-word product feature token (skip verb "switches" unless preceded by modifier)
         if (curTok === 'switches' && i > 0 && /^NN/.test(tagged[i - 1]?.tag || '')) {
           continue;
         }
-        if ((isNoun || ASPECT_ALIAS_MAP.has(curTok)) && curTok.length >= 3) {
-          const canonical = normalizeAspectCandidate(curTok, productTokens);
+        if ((isNoun || FEATURE_HEAD_NOUNS.has(curTok) || ASPECT_ALIAS_MAP.has(curTok)) && curTok.length >= 3) {
+          const canonical = normalizeAspectCandidate(curTok, productTokens, category);
           if (canonical) {
             candidates.push({ canonical, rawMatch: curTok });
           }
         }
       }
     } else {
-      // Fallback word scan if tagger unavailable
       for (const w of lowerWords) {
-        if (w.length >= 4 && !NON_ASPECT_NOUNS.has(w)) {
-          const canonical = normalizeAspectCandidate(w, productTokens);
+        if (w.length >= 3 && !NON_ASPECT_NOUNS.has(w)) {
+          const canonical = normalizeAspectCandidate(w, productTokens, category);
           if (canonical) candidates.push({ canonical, rawMatch: w });
         }
       }
@@ -449,14 +670,12 @@ function extractAspectSentiments(sentences, productName = '') {
     }
   });
 
-  // Merge weak singular/sub-word buckets when a richer phrase shares their main noun root
   const entries = Array.from(aspectMap.entries());
   const activeAspects = entries
     .map(([canonical, data]) => {
       const posPct = Math.round((data.positive / data.total) * 100);
       const negPct = Math.round((data.negative / data.total) * 100);
       const neutralPct = Math.max(0, 100 - posPct - negPct);
-      // Prioritize a polar sample quote if available
       const orderedSamples = [
         ...data.samples.filter((q) => q.score !== 0),
         ...data.samples.filter((q) => q.score === 0),
@@ -478,7 +697,6 @@ function extractAspectSentiments(sentences, productName = '') {
     })
     .filter((a) => a.label.length >= 3);
 
-  // Rank primarily by mentions, tie-breaking on total polar opinions so corroborated concrete aspects lead
   activeAspects.sort((a, b) => {
     if (b.mentions !== a.mentions) return b.mentions - a.mentions;
     const bPolar = b.positiveCount + b.negativeCount;
@@ -486,7 +704,6 @@ function extractAspectSentiments(sentences, productName = '') {
     return bPolar - aPolar;
   });
 
-  // Drop weak unigrams already represented inside a higher/equal multi-word aspect (e.g. 'mileage' inside 'highway mileage')
   const multiWordKeys = activeAspects
     .filter((a) => a.label.includes(' '))
     .map((a) => a.label.toLowerCase().split(/\s+/));

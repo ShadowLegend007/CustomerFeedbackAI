@@ -105,6 +105,7 @@ function detectPageType(html = '', finalUrl = '') {
   const visibleLower = getVisibleBodyText($).toLowerCase();
 
   // Blocked / Sign-in / Captcha URLs and visible DOM challenges
+  const pageTitleLower = $('title').text().toLowerCase();
   if (
     lowerUrl.includes('/ap/signin') ||
     lowerUrl.includes('/ax/claim') ||
@@ -115,12 +116,19 @@ function detectPageType(html = '', finalUrl = '') {
     visibleLower.includes('type the characters you see in this image') ||
     visibleLower.includes('click the button below to continue shopping') ||
     visibleLower.includes("sorry, we just need to make sure you're not a robot") ||
+    visibleLower.includes('sorry! something went wrong') ||
+    visibleLower.includes('to discuss automated access to amazon') ||
     visibleLower.includes('select all squares containing a duck') ||
     visibleLower.includes('something went wrong! please try again later') ||
     (visibleLower.includes('e002') && visibleLower.includes('retry')) ||
+    visibleLower.includes('access denied') ||
+    visibleLower.includes('attention required!') ||
+    (visibleLower.includes('just a moment') && visibleLower.includes('cloudflare')) ||
     (visibleLower.includes('captcha') && visibleLower.includes('verify')) ||
-    (visibleLower.includes('verify you are human')) ||
-    $('form[action*="validateCaptcha"]').length > 0
+    visibleLower.includes('verify you are human') ||
+    pageTitleLower.includes('503') ||
+    pageTitleLower.includes('sorry! something went wrong') ||
+    $('form[action*="validateCaptcha"], #captchacharacters, input[name*="captcha"]').length > 0
   ) {
     return 'blocked';
   }
@@ -294,13 +302,27 @@ function normalizeReviewText(text = '') {
 }
 
 function dedupeReviews(reviews = []) {
-  const seen = new Set();
+  const byNorm = new Map();
   const unique = [];
   for (const r of reviews) {
     const norm = normalizeReviewText(r.text || r.content || '');
-    if (!norm || seen.has(norm)) continue;
-    seen.add(norm);
-    unique.push(r);
+    if (!norm) continue;
+    const imgs = Array.isArray(r.images) ? r.images.filter(Boolean) : [];
+    const existing = byNorm.get(norm);
+    if (existing) {
+      if (imgs.length > 0 && (!existing.images || existing.images.length === 0)) {
+        existing.images = imgs;
+        existing.hasImages = true;
+      }
+      continue;
+    }
+    const entry = {
+      ...r,
+      images: imgs,
+      hasImages: Boolean(r.hasImages || imgs.length > 0),
+    };
+    byNorm.set(norm, entry);
+    unique.push(entry);
   }
   return unique;
 }
@@ -449,22 +471,6 @@ function isValidCustomerReview(title = '', text = '', url = '', meta = {}) {
     'only genuine products',
     '30 day replacement',
     'cash on delivery',
-    'equipped with ai-powered tools',
-    'seamless performance for work and play',
-    'crystal-clear displays',
-    'crystal-clear screens',
-    'supports focus pen',
-    'ultra slim metal design',
-    'flagship snapdragon',
-    'smartchoice',
-    '[smartchoice]',
-    'nano texture',
-    'creator\'s edition',
-    '68 bn+ colours',
-    'hyperai',
-    'wi-fi 7',
-    'titanium blue',
-    'graphite grey',
     '4nm process for peak performance',
     'pc-level productivity experience',
     'is it enough to make it the best',
@@ -507,6 +513,33 @@ function isValidCustomerReview(title = '', text = '', url = '', meta = {}) {
   for (const phrase of catalogAndMarketingPhrases) {
     if (combined.includes(phrase)) {
       return false;
+    }
+  }
+
+  // Only reject product-spec marketing buzzwords on unprovenanced snippets (real DOM buyers mention colors/stylus/chips)
+  if (!meta.requireProvenance) {
+    const unprovenancedProductSpecs = [
+      'equipped with ai-powered tools',
+      'seamless performance for work and play',
+      'crystal-clear displays',
+      'crystal-clear screens',
+      'supports focus pen',
+      'ultra slim metal design',
+      'flagship snapdragon',
+      'smartchoice',
+      '[smartchoice]',
+      'nano texture',
+      "creator's edition",
+      '68 bn+ colours',
+      'hyperai',
+      'wi-fi 7',
+      'titanium blue',
+      'graphite grey',
+    ];
+    for (const phrase of unprovenancedProductSpecs) {
+      if (combined.includes(phrase)) {
+        return false;
+      }
     }
   }
 
@@ -788,7 +821,10 @@ function parseAmazonReviewsFromHtml(html, productUrl, meta = {}) {
     const reviewDate = $(el).find('[data-hook="review-date"]').first().text().trim() || null;
     const reviewerName = $(el).find('.a-profile-name').first().text().trim() || null;
     const helpfulVotes = $(el).find('[data-hook="helpful-vote-statement"]').first().text().trim() || null;
-    const hasImages = $(el).find('img.review-image-tile, .review-image-tile-section img, [data-hook="review-image-tile"], img.cr-lightbox-image-thumbnail').length > 0;
+    const images = extractReviewImages($, $(el), AMAZON_REVIEW_IMAGE_SELECTORS);
+    const hasImages =
+      images.length > 0 ||
+      $(el).find('img.review-image-tile, .review-image-tile-section img, [data-hook="review-image-tile"], img.cr-lightbox-image-thumbnail').length > 0;
     const isVerified = $(el).find('[data-hook="avp-badge"]').length > 0 || $(el).text().includes('Verified Purchase');
 
     const provenance = {
@@ -823,6 +859,7 @@ function parseAmazonReviewsFromHtml(html, productUrl, meta = {}) {
         source: hasImages ? 'Amazon India (with Photos)' : isVerified ? 'Amazon India Verified Purchase' : 'Amazon India',
         platform: 'Amazon',
         url: productUrl,
+        images,
         hasImages,
         verifiedPurchase: Boolean(isVerified),
         isGenuine: true,
@@ -865,7 +902,16 @@ function parseFlipkartReviewsFromHtml(html, productUrl, meta = {}) {
     const reviewerName = $(el).find('p._2sc7ZR, p._2V5EHH').first().text().trim() || null;
     const dateElText = $(el).find('p._2sc7ZR').eq(1).text().trim() || '';
     const dateMatch = dateElText || (containerText.match(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec),?\s+\d{4}\b|\b\d+\s+(?:days?|months?|years?)\s+ago\b/i) || [null])[0];
-    const hasImages = $(el).find('div._3n8fn2 img, img._3dqZ7d, img.q6WwK-').length > 0;
+    const images = (() => {
+      const own = extractReviewImages($, $(el), FLIPKART_REVIEW_IMAGE_SELECTORS);
+      if (own.length > 0) return own;
+      const $parent = $(el).parent();
+      if ($parent.length && $parent.find(containerSelector).length <= 1) {
+        return extractReviewImages($, $parent, FLIPKART_REVIEW_IMAGE_SELECTORS);
+      }
+      return own;
+    })();
+    const hasImages = images.length > 0;
 
     const provenance = {
       platform: 'Flipkart',
@@ -897,6 +943,7 @@ function parseFlipkartReviewsFromHtml(html, productUrl, meta = {}) {
         source: hasImages ? 'Flipkart (with Photos)' : isCertified ? 'Flipkart Certified Buyer' : 'Flipkart',
         platform: 'Flipkart',
         url: productUrl,
+        images,
         hasImages,
         verifiedPurchase: Boolean(isCertified),
         isGenuine: true,
@@ -983,7 +1030,19 @@ function parseFlipkartReviewsFromHtml(html, productUrl, meta = {}) {
 
         const rawText = bodyCandidates.sort((a, b) => b.length - a.length)[0] || '';
         const text = cleanReviewText(rawText);
-        const hasImages = card.find('img').length > 0;
+        const images = (() => {
+          const own = extractReviewImages($, card, FLIPKART_REVIEW_IMAGE_SELECTORS);
+          if (own.length > 0) return own;
+          const $parent = card.parent();
+          const badgeCount = $parent
+            .find('*')
+            .filter((_, e) => $(e).children().length === 0 && isVerifiedBadgeText($(e).text())).length;
+          if ($parent.length && badgeCount <= 1) {
+            return extractReviewImages($, $parent, FLIPKART_REVIEW_IMAGE_SELECTORS);
+          }
+          return own;
+        })();
+        const hasImages = images.length > 0;
         const provenance = {
           platform: 'Flipkart',
           listingId,
@@ -1016,6 +1075,7 @@ function parseFlipkartReviewsFromHtml(html, productUrl, meta = {}) {
             source: hasImages ? 'Flipkart (with Photos)' : 'Flipkart Verified Purchase',
             platform: 'Flipkart',
             url: productUrl,
+            images,
             hasImages,
             verifiedPurchase: true,
             isGenuine: true,
@@ -1056,8 +1116,8 @@ async function queryDuckDuckGoResults(query, timeout = 4500) {
       const title = titleEl.text().trim();
       const href = titleEl.attr('href');
       const snippet = snippetEl.text().trim();
-      if (title && snippet && href) {
-        items.push({ title, href, snippet });
+      if (title && href) {
+        items.push({ title, href, snippet: snippet || '' });
       }
     });
     logFetchDebug({
@@ -1083,8 +1143,8 @@ async function queryDuckDuckGoResults(query, timeout = 4500) {
       const title = $(el).text().trim();
       const href = $(el).attr('href');
       const snippet = $(el).closest('tr').next().find('.result-snippet').text().trim();
-      if (title && href && snippet) {
-        items.push({ title, href, snippet });
+      if (title && href) {
+        items.push({ title, href, snippet: snippet || '' });
       }
     });
     logFetchDebug({
@@ -1112,8 +1172,8 @@ async function queryDuckDuckGoResults(query, timeout = 4500) {
       const title = titleEl.text().trim();
       const href = titleEl.attr('href');
       const snippet = snippetEl.first().text().trim();
-      if (title && snippet && href) {
-        items.push({ title, href, snippet });
+      if (title && href) {
+        items.push({ title, href, snippet: snippet || '' });
       }
     });
     logFetchDebug({
@@ -1370,8 +1430,8 @@ function cleanListingTitle(rawTitle = '') {
   return title.replace(/\s+/g, ' ').trim();
 }
 
-function extractJsonLdProductName($) {
-  let found = '';
+function extractJsonLdProduct($) {
+  let found = null;
   $('script[type="application/ld+json"]').each((_, el) => {
     if (found) return;
     try {
@@ -1382,8 +1442,8 @@ function extractJsonLdProductName($) {
         ? parsed['@graph']
         : [parsed];
       for (const item of items) {
-        if (item && item['@type'] === 'Product' && item.name) {
-          found = String(item.name).trim();
+        if (item && item['@type'] === 'Product') {
+          found = item;
           break;
         }
       }
@@ -1392,18 +1452,179 @@ function extractJsonLdProductName($) {
   return found;
 }
 
+function normalizeProductImageUrl(rawUrl = '') {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || /^data:/i.test(trimmed)) return null;
+  const candidate = trimmed.startsWith('//') ? `https:${trimmed}` : trimmed;
+  if (!/^https?:\/\//i.test(candidate)) return null;
+  if (/(?:transparent-pixel|pixel\.gif|grey-pixel|sprite|favicon|amazon[-_]?logo|flipkart[-_]?logo|\.svg(?:\?|$))/i.test(candidate)) {
+    return null;
+  }
+  return candidate.replace(/^http:\/\/((?:rukminim|m\.media-amazon|images-na\.ssl-images-amazon|images-eu\.ssl-images-amazon))/i, 'https://$1');
+}
+
+const AMAZON_REVIEW_IMAGE_SELECTORS = [
+  '.review-image-tile-section img',
+  '[data-hook="review-image-tile-section"] img',
+  'img.review-image-tile',
+  '[data-hook="review-image-tile"] img',
+  '[data-hook="review-image-tile"]',
+  'img.cr-lightbox-image-thumbnail',
+];
+
+const FLIPKART_REVIEW_IMAGE_SELECTORS = [
+  'div._3n8fn2 img',
+  'div.Be4x5X img',
+  'img._3dqZ7d',
+  'img.q6WwK-',
+  'div._2n_j2S img',
+  'img[src*="/blobio/"]',
+  '[style*="url("]',
+  'img',
+];
+
+const AMAZON_GALLERY_SELECTORS = [
+  '#cm_cr-dp-image-gallery img',
+  '[data-hook="cm_cr-media_gallery"] img',
+  '.cr-media-carousel img',
+  ...AMAZON_REVIEW_IMAGE_SELECTORS,
+];
+
+const FLIPKART_GALLERY_SELECTORS = [
+  'img[src*="/blobio/"]',
+  '[style*="/blobio/"]',
+  'div._3n8fn2 [style*="url("]',
+  'div._3n8fn2 img',
+  'div.Be4x5X [style*="url("]',
+  'div.Be4x5X img',
+  'img._3dqZ7d',
+  'img.q6WwK-',
+];
+
+const REVIEW_NON_PHOTO_URL_RE =
+  /(?:\/avatar|default\._CR|\/www\/\d+\/\d+\/|\/badges?\/|\/icons?\/|star[-_]?rating|verified[-_]?badge|certified[-_]?buyer|thumbs?[-_]?up|\.gif(?:\?|$))/i;
+
+function extractBgUrl(style = '') {
+  const cleanedStyle = String(style || '').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  const match = cleanedStyle.match(/background(?:-image)?\s*:[^;]*url\(\s*['"]?([^'")]+)['"]?\s*\)/i);
+  return match?.[1] || null;
+}
+
+function extractFirstSrcsetUrl(srcset = '') {
+  const first = String(srcset || '').split(',')[0] || '';
+  return first.trim().split(/\s+/)[0] || null;
+}
+
+function extractReviewImages($, $container, selectors = ['img'], maxImages = 4) {
+  if (!$container || !$container.length) return [];
+  const selector = Array.isArray(selectors) ? selectors.join(', ') : selectors;
+  if (!selector) return [];
+
+  const urls = [];
+  const seen = new Set();
+
+  const normalizeCandidate = (rawUrl) => {
+    const clean = normalizeProductImageUrl(rawUrl);
+    if (!clean || REVIEW_NON_PHOTO_URL_RE.test(clean)) return null;
+    return clean;
+  };
+
+  $container.find(selector).each((_, node) => {
+    if (urls.length >= maxImages) return false;
+    const $node = $(node);
+    // Skip reviewer profile avatars and verified-buyer badge nodes
+    if ($node.closest('.a-profile-avatar, [data-hook="avp-badge"]').length > 0) return;
+
+    const w = parseInt($node.attr('width') || '', 10);
+    const h = parseInt($node.attr('height') || '', 10);
+    if ((Number.isFinite(w) && w > 0 && w < 32) || (Number.isFinite(h) && h > 0 && h < 32)) return;
+
+    const picked = [
+      $node.attr('data-old-hires'),
+      $node.attr('data-src'),
+      $node.attr('data-lazy-src'),
+      $node.attr('data-original'),
+      $node.attr('data-image-src'),
+      $node.attr('src'),
+      extractFirstSrcsetUrl($node.attr('srcset')),
+      extractBgUrl($node.attr('style')),
+    ]
+      .map(normalizeCandidate)
+      .find(Boolean);
+
+    if (picked && !seen.has(picked)) {
+      seen.add(picked);
+      urls.push(picked);
+    }
+  });
+
+  return urls;
+}
+
+function extractCustomerGalleryImages(html, platform = 'Store', sourceUrl = '') {
+  if (!html) return [];
+  const $ = cheerio.load(html);
+  const selectors =
+    platform === 'Flipkart'
+      ? FLIPKART_GALLERY_SELECTORS
+      : platform === 'Amazon'
+      ? AMAZON_GALLERY_SELECTORS
+      : [];
+  if (selectors.length === 0) return [];
+  return extractReviewImages($, $('body'), selectors, 16).map((url) => ({
+    url,
+    platform,
+    sourceUrl: sourceUrl || null,
+  }));
+}
+
+function extractListingImage($, fallbackImage = null) {
+  const jsonLd = extractJsonLdProduct($);
+  const jsonLdImg = Array.isArray(jsonLd?.image) ? jsonLd.image[0] : jsonLd?.image?.url || jsonLd?.image;
+  const dynamicImgAttr = $('#landingImage').attr('data-a-dynamic-image');
+  let dynamicFirst = null;
+  if (dynamicImgAttr) {
+    try {
+      dynamicFirst = Object.keys(JSON.parse(dynamicImgAttr))[0] || null;
+    } catch {}
+  }
+
+  const candidates = [
+    $('#landingImage').attr('data-old-hires'),
+    $('#landingImage').attr('src'),
+    dynamicFirst,
+    $('#imgBlkFront').attr('src'),
+    $('#main-image').attr('src'),
+    $('img.DByuf4').first().attr('src'),
+    $('img._396cs4').first().attr('src'),
+    $('img._2r_T1I').first().attr('src'),
+    jsonLdImg,
+    $('meta[property="og:image"]').attr('content'),
+    $('img.s-image').first().attr('src'),
+    $('link[rel="image_src"]').attr('href'),
+    fallbackImage,
+  ];
+
+  for (const raw of candidates) {
+    const clean = normalizeProductImageUrl(raw);
+    if (clean) return clean;
+  }
+  return null;
+}
+
 function extractListingTitle($, fallbackTitle = '') {
   const ogTitle = $('meta[property="og:title"]').attr('content') || '';
   const h1Title =
     $('#productTitle').first().text().trim() ||
+    $('[data-hook="product-link"]').first().text().trim() ||
     $('span.VU-ZEz').first().text().trim() ||
     $('h1').first().text().trim();
-  const jsonLdName = extractJsonLdProductName($);
+  const jsonLdName = extractJsonLdProduct($)?.name ? String(extractJsonLdProduct($).name).trim() : '';
 
   const candidates = [ogTitle, h1Title, jsonLdName, fallbackTitle];
   for (const cand of candidates) {
     const cleaned = cleanListingTitle(cand);
-    if (cleaned && cleaned.length >= 3 && !/^reviews$/i.test(cleaned)) {
+    if (cleaned && cleaned.length >= 3 && !/^(?:customer\s+)?reviews$/i.test(cleaned)) {
       return cleaned;
     }
   }
@@ -1444,7 +1665,7 @@ async function extractProductNameFromUrl(productUrl) {
 
 const ACCESSORY_WORDS = [
   'case', 'cover', 'charger', 'cable', 'adapter', 'protector', 'tempered',
-  'glass', 'strap', 'band', 'skin', 'pouch', 'sleeve', 'stand', 'holder',
+  'strap', 'band', 'skin', 'pouch', 'sleeve', 'stand', 'holder',
   'earpad', 'earpads', 'cushion', 'cushions', 'keycap', 'keycaps',
   'mat', 'mats', 'bumper', 'toy', 'diecast',
 ];
@@ -1456,18 +1677,23 @@ function isAccessoryListing(qLower, titleLower) {
   const queryHasAccessory = ACCESSORY_WORDS.some((w) => new RegExp(`\\b${w}\\b`, 'i').test(qLower));
   if (queryHasAccessory) return false;
 
-  // Reject explicit "<accessory> ... for / fits <device>" listings (e.g., "Silicone Case for S24", "Earpads for XM5")
+  // Reject screen/tempered/camera glass guards without false-rejecting "Corning Gorilla Glass" specs on phones
+  if (/\b(?:tempered|screen|privacy|camera|lens|uv|9h|2\.5d)\s+(?:glass|guard)\b/i.test(titleLower)) {
+    return true;
+  }
+
+  // Reject explicit "<accessory> ... for / fits <device>" listings (e.g., "Silicone Case for S24", "Glass for POCO F5")
   const explicitForPattern = new RegExp(
-    `\\b(?:${ACCESSORY_WORDS.join('|')})\\b[^.]{0,40}\\b(?:for|compatible with|fits)\\b`,
+    `\\b(?:${[...ACCESSORY_WORDS, 'glass', 'guard'].join('|')})\\b[^.]{0,40}\\b(?:for|compatible with|fits)\\b`,
     'i'
   );
   if (explicitForPattern.test(titleLower)) {
     return true;
   }
 
-  // Strip in-box bundled suffix clauses like "with Carrying Case", "with Type-C Cable", "(USB-C Charger Adapter)"
+  // Strip in-box bundled/support suffix clauses like "with Carrying Case", "Supports Focus Pen Pro"
   const primarySubject = titleLower
-    .replace(/\b(?:with|including|includes|featuring)\b[\s\S]*$/i, '')
+    .replace(/\b(?:supports?|compatible with|with|including|includes|featuring)\b[\s\S]*$/i, '')
     .replace(/[,(][^()]*(?:charger|adapter|cable|carrying case|pouch)[^()]*\)?$/i, '')
     .trim();
 
@@ -1479,7 +1705,7 @@ function isAccessoryListing(qLower, titleLower) {
   return ACCESSORY_WORDS.some((w) => {
     if (!new RegExp(`\\b${w}\\b`, 'i').test(primarySubject)) return false;
     // Always reject covers/cases/sleeves/holders/stands/earpads/keycaps/toys/mats if not queried
-    if (['case', 'cover', 'protector', 'tempered', 'glass', 'strap', 'skin', 'pouch', 'sleeve', 'stand', 'holder', 'earpad', 'earpads', 'cushion', 'cushions', 'keycap', 'keycaps', 'mat', 'mats', 'bumper', 'toy', 'diecast'].includes(w)) {
+    if (['case', 'cover', 'protector', 'tempered', 'strap', 'skin', 'pouch', 'sleeve', 'stand', 'holder', 'earpad', 'earpads', 'cushion', 'cushions', 'keycap', 'keycaps', 'mat', 'mats', 'bumper', 'toy', 'diecast'].includes(w)) {
       return true;
     }
     // For charger/cable/adapter/band: reject unless primary subject clearly names a non-accessory main device (e.g. laptop)
@@ -1487,29 +1713,76 @@ function isAccessoryListing(qLower, titleLower) {
   });
 }
 
+const QUERY_STOPWORDS = new Set(['for', 'the', 'and', 'with', 'buy', 'of', 'in', 'on', 'to', 'by', 'from']);
+const QUERY_OPTIONAL_WORDS = new Set(['review', 'reviews', 'price', 'india', 'online', 'series', 'edition']);
+const TOKEN_ALIASES = {
+  mi: ['mi', 'xiaomi'],
+  xiaomi: ['xiaomi', 'mi'],
+};
+
+function stripUrlQueryAndRef(rawUrl = '') {
+  return String(rawUrl || '')
+    .split(/[?#]/)[0]
+    .replace(/\/ref=[^/]+/gi, '');
+}
+
+function stripSupportClauses(titleLower = '') {
+  return String(titleLower || '')
+    .replace(/\b(?:supports?|compatible with)\b[^,|()]*/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchesSingleToken(token, target, targetCompact) {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const boundarySuffix = token.length >= 4 ? '(?:\\d|s?\\b)' : '(?:\\d|\\b)';
+  if (new RegExp(`\\b${escaped}${boundarySuffix}`, 'i').test(target)) return true;
+  if (token.length >= 5 && token.endsWith('s')) {
+    const stem = token.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`\\b${stem}s?\\b`, 'i').test(target)) return true;
+  }
+  if ((/\d/.test(token) || token.length >= 6) && targetCompact.includes(token)) {
+    return true;
+  }
+  return false;
+}
+
+function candidateHasToken(token, target, targetCompact) {
+  const variants = TOKEN_ALIASES[token] || [token];
+  return variants.some((v) => matchesSingleToken(v, target, targetCompact));
+}
+
+function extractQueryMatchTokens(query = '') {
+  const tokens = String(query || '').toLowerCase().match(/[a-z0-9]+/g) || [];
+  const significant = tokens.filter((t) => t.length >= 2 && !QUERY_STOPWORDS.has(t));
+  const modelTokens = tokens.filter((t) => /\d/.test(t));
+  const alphaRequired = significant.filter((t) => !/\d/.test(t) && !QUERY_OPTIONAL_WORDS.has(t));
+  return { tokens, significant, modelTokens, alphaRequired };
+}
+
 function matchesCandidateTitle(query = '', candidateTitle = '', candidateUrl = '') {
   const cleanedCandidate = cleanListingTitle(candidateTitle);
   const qLower = String(query || '').toLowerCase();
   const titleLower = cleanedCandidate.toLowerCase();
-  const target = `${cleanedCandidate} ${candidateUrl}`.toLowerCase();
+  const primaryTitleLower = stripSupportClauses(titleLower);
+  const cleanUrl = stripUrlQueryAndRef(candidateUrl);
+  const target = `${cleanedCandidate} ${cleanUrl}`.toLowerCase();
   const targetCompact = target.replace(/[\s_-]+/g, '');
 
   if (isAccessoryListing(qLower, titleLower)) {
     return false;
   }
 
-  // Always reject mismatched Ultra / FE variants unless requested
+  // Always reject mismatched Ultra / FE variants unless requested (ignoring "Supports ... Pen Pro" clauses)
   for (const vw of STRICT_TIER_WORDS) {
     const qHas = new RegExp(`\\b${vw}\\b`, 'i').test(qLower);
-    const tHas = new RegExp(`\\b${vw}\\b`, 'i').test(titleLower);
+    const tHas = new RegExp(`\\b${vw}\\b`, 'i').test(primaryTitleLower);
     if (tHas && !qHas) {
       return false;
     }
   }
 
-  // Extract alphanumeric tokens (especially model numbers like s24, 15, 18, xm5, k2)
-  const tokens = qLower.match(/[a-z0-9]+/g) || [];
-  const significant = tokens.filter((t) => t.length >= 2 && !['for', 'the', 'and', 'with', 'buy'].includes(t));
+  const { tokens, significant, modelTokens, alphaRequired } = extractQueryMatchTokens(qLower);
   if (significant.length === 0) return true;
 
   // Model tokens excluding leading brand token (e.g., "70mai" at index 0 shouldn't count as a strict phone tier lock)
@@ -1522,30 +1795,47 @@ function matchesCandidateTitle(query = '', candidateTitle = '', candidateUrl = '
   if (nonLeadingModelTokens.length > 0 || queryHasTier) {
     for (const vw of CONDITIONAL_TIER_WORDS) {
       const qHas = new RegExp(`\\b${vw}\\b`, 'i').test(qLower);
-      const tHas = new RegExp(`\\b${vw}\\b`, 'i').test(titleLower);
+      const tHas = new RegExp(`\\b${vw}\\b`, 'i').test(primaryTitleLower);
       if (tHas && !qHas) {
         return false;
       }
     }
   }
 
-  // Every numeric/alphanumeric model token (contains a digit) MUST appear in candidate (hyphen/space tolerant)
-  const modelTokens = tokens.filter((t) => /\d/.test(t));
+  // Every numeric/alphanumeric model token (contains a digit) MUST appear in candidate
   for (const mt of modelTokens) {
-    const regexMatch = new RegExp(`\\b${mt}\\b`, 'i').test(target);
-    const compactMatch = targetCompact.includes(mt);
-    if (!regexMatch && !compactMatch) {
+    if (!candidateHasToken(mt, target, targetCompact)) {
       return false;
     }
   }
 
-  // Combine consecutive non-digit words check so at least core brand/product terms appear
-  const brandTokens = significant.filter((t) => !/\d/.test(t));
-  if (brandTokens.length > 0 && !brandTokens.some((bt) => target.includes(bt))) {
-    return false;
+  // Every distinctive brand/product/variant word MUST match (prevents wrong sibling variants like "XS Series Natural" for "XS Series Flow")
+  const requiredWords = alphaRequired.length > 0 ? alphaRequired : significant.filter((t) => !/\d/.test(t));
+  for (const word of requiredWords) {
+    if (!candidateHasToken(word, target, targetCompact)) {
+      return false;
+    }
   }
 
   return true;
+}
+
+function scoreCandidateMatch(query = '', candidateTitle = '', candidateUrl = '', opts = {}) {
+  const qLower = String(query || '').toLowerCase().trim();
+  const titleLower = cleanListingTitle(candidateTitle).toLowerCase();
+  const titleCompact = titleLower.replace(/[\s_-]+/g, '');
+  const { significant } = extractQueryMatchTokens(qLower);
+
+  let score = 0;
+  const matchedInTitle = significant.filter((t) => candidateHasToken(t, titleLower, titleCompact)).length;
+  if (significant.length > 0) {
+    score += Math.round((matchedInTitle / significant.length) * 40);
+    if (matchedInTitle === significant.length) score += 35;
+  }
+  if (qLower.length >= 4 && titleLower.includes(qLower)) score += 30;
+  if (opts.isSponsored) score -= 25;
+  if (typeof opts.index === 'number') score -= opts.index * 0.5;
+  return score;
 }
 
 // -------------------------------------------------------------
@@ -1554,6 +1844,7 @@ function matchesCandidateTitle(query = '', candidateTitle = '', candidateUrl = '
 async function discoverStoreCandidate({
   searchUrl,
   ddgQuery,
+  altDdgQuery = null,
   waitForSelector,
   parseSearchHtml,
   parseSearchItem,
@@ -1561,7 +1852,14 @@ async function discoverStoreCandidate({
 }) {
   let sawBlocked = false;
   const directPromise = fetchHtml(searchUrl, { timeout: 5000, allowBrowser: false });
-  const searchEnginePromise = queryDuckDuckGoResults(ddgQuery, 4500);
+  const searchEnginePromise = altDdgQuery
+    ? Promise.allSettled([
+        queryDuckDuckGoResults(ddgQuery, 4500),
+        queryDuckDuckGoResults(altDdgQuery, 4500),
+      ]).then((settled) =>
+        settled.flatMap((s) => (s.status === 'fulfilled' && Array.isArray(s.value) ? s.value : []))
+      )
+    : queryDuckDuckGoResults(ddgQuery, 4500);
   const [directRes, searchRes] = await Promise.allSettled([directPromise, searchEnginePromise]);
 
   if (directRes.status === 'fulfilled' && directRes.value?.html) {
@@ -1573,14 +1871,22 @@ async function discoverStoreCandidate({
       if (hit) return { candidate: hit, sawBlocked: false };
     }
   } else if (directRes.status === 'rejected') {
-    console.log(`${label} direct search note (${searchUrl}): ${directRes.reason?.message}`);
+    const errMsg = directRes.reason?.message || '';
+    if (/\b(?:403|429|503)\b/.test(errMsg)) {
+      sawBlocked = true;
+    }
+    console.log(`${label} direct search note (${searchUrl}): ${errMsg}`);
   }
 
   if (searchRes.status === 'fulfilled' && Array.isArray(searchRes.value)) {
+    let bestHit = null;
     for (const item of searchRes.value) {
       const hit = parseSearchItem(item);
-      if (hit) return { candidate: hit, sawBlocked: false };
+      if (hit && (!bestHit || (hit.score || 0) > (bestHit.score || 0))) {
+        bestHit = hit;
+      }
     }
+    if (bestHit) return { candidate: bestHit, sawBlocked: false };
   }
 
   try {
@@ -1594,6 +1900,10 @@ async function discoverStoreCandidate({
     }
     const hit = parseSearchHtml(html);
     if (hit) return { candidate: hit, sawBlocked: false };
+    const $p = cheerio.load(html || '');
+    if ($p('[data-component-type="s-search-result"], div.s-result-item[data-asin], a[href*="/p/"]').length > 0) {
+      sawBlocked = false;
+    }
   } catch (err) {
     console.log(`${label} browser search note (${searchUrl}): ${err.message}`);
   }
@@ -1641,6 +1951,10 @@ async function collectStoreReviews({
       if (!matchesCandidateTitle(productName, domTitle, resolvedUrl)) return;
       if (meta) meta.pageTitle = domTitle;
     }
+    if (meta && (!meta.imageUrl || pageType === 'product')) {
+      const domImg = extractListingImage($, meta.imageUrl || null);
+      if (domImg) meta.imageUrl = domImg;
+    }
 
     const pages = Array.isArray(htmlPages) && htmlPages.length > 0 ? htmlPages : [html];
     let extractedHere = 0;
@@ -1650,6 +1964,17 @@ async function collectStoreReviews({
         extractedHere += domReviews.length;
         if (meta && pageType === 'reviews') meta.listingUrl = targetUrl;
         reviews = [...reviews, ...domReviews];
+        if (meta) {
+          const existingGallery = meta.galleryImages || [];
+          const seenUrls = new Set(existingGallery.map((g) => g.url));
+          for (const item of extractCustomerGalleryImages(pageHtml, meta.platform, targetUrl)) {
+            if (!seenUrls.has(item.url) && existingGallery.length < 16) {
+              seenUrls.add(item.url);
+              existingGallery.push(item);
+            }
+          }
+          meta.galleryImages = existingGallery;
+        }
       }
     }
     if (allowQueueBrowser && extractedHere === 0) {
@@ -1698,9 +2023,8 @@ async function scrapeAmazonPlatform(productName) {
     const parseAmazonSearchHtml = (html) => {
       const $ = cheerio.load(html);
       const cards = $('[data-component-type="s-search-result"], div.s-result-item[data-asin]');
-      let match = null;
-      cards.each((_, el) => {
-        if (match) return;
+      let bestMatch = null;
+      cards.each((index, el) => {
         const asin = ($(el).attr('data-asin') || '').trim().toUpperCase();
         const title = cleanListingTitle(
           extractNodeTextWithSpaces($, $(el).find('h2')) ||
@@ -1708,10 +2032,17 @@ async function scrapeAmazonPlatform(productName) {
         );
         const candidateUrl = asin ? `https://www.amazon.in/dp/${asin}` : '';
         if (asin && /^[A-Z0-9]{10}$/.test(asin) && matchesCandidateTitle(productName, title, candidateUrl)) {
-          match = { listingId: asin, listingUrl: candidateUrl, pageTitle: title || null };
+          const isSponsored =
+            $(el).hasClass('AdHolder') ||
+            $(el).find('.puis-sponsored-label-text, [data-component-type="sp-sponsored-result"], [aria-label*="Sponsored"], span.puis-label-popover-default').length > 0;
+          const score = scoreCandidateMatch(productName, title, candidateUrl, { isSponsored, index });
+          if (!bestMatch || score > bestMatch.score) {
+            const imageUrl = normalizeProductImageUrl($(el).find('img.s-image').attr('src'));
+            bestMatch = { listingId: asin, listingUrl: candidateUrl, pageTitle: title || null, imageUrl, score };
+          }
         }
       });
-      return match;
+      return bestMatch;
     };
 
     const parseAmazonSearchItem = (item) => {
@@ -1724,14 +2055,17 @@ async function scrapeAmazonPlatform(productName) {
           listingId: asin,
           listingUrl: `https://www.amazon.in/dp/${asin}`,
           pageTitle: cleanListingTitle(item.title) || null,
+          score: scoreCandidateMatch(productName, item.title, clean),
         };
       }
       return null;
     };
 
+    const altSearchTerms = /\bmi\b/i.test(searchTerms) ? searchTerms.replace(/\bmi\b/gi, 'xiaomi') : null;
     const discovery = await discoverStoreCandidate({
       searchUrl: searchFallbackUrl,
       ddgQuery: `site:amazon.in ${searchTerms}`,
+      altDdgQuery: altSearchTerms ? `site:amazon.in ${altSearchTerms}` : null,
       waitForSelector: '[data-component-type="s-search-result"], div.s-result-item[data-asin]',
       parseSearchHtml: parseAmazonSearchHtml,
       parseSearchItem: parseAmazonSearchItem,
@@ -1743,8 +2077,11 @@ async function scrapeAmazonPlatform(productName) {
       meta.listingId = discovery.candidate.listingId;
       meta.listingUrl = discovery.candidate.listingUrl;
       meta.pageTitle = discovery.candidate.pageTitle;
+      meta.imageUrl = discovery.candidate.imageUrl || null;
+      console.log(`Amazon India candidate: ${meta.listingId} (${meta.pageTitle || 'untitled'})`);
     } else {
       if (discovery.sawBlocked) meta.status = 'blocked';
+      console.log(`Amazon India discovery: no verified listing (status: ${meta.status})`);
       return { reviews: [], meta };
     }
 
@@ -1783,8 +2120,9 @@ async function scrapeAmazonReviewsFromUrl(url) {
   try {
     const cleanUrl = canonicalizeAmazonUrl(url);
     const asin = extractAmazonAsin(cleanUrl);
-    if (!asin) return [];
+    if (!asin) return { reviews: [], productImage: null };
 
+    const meta = { platform: 'Amazon', listingUrl: cleanUrl, imageUrl: null };
     const reviewUrlsToTry = [
       cleanUrl,
       `https://www.amazon.in/product-reviews/${asin}/ref=cm_cr_dp_d_show_all_btm?reviewerType=all_reviews&pageNumber=1`,
@@ -1793,7 +2131,7 @@ async function scrapeAmazonReviewsFromUrl(url) {
       candidateUrls: reviewUrlsToTry,
       pageOptions: { waitForSelector: '[data-hook="review"], [id^="customer_review-"], #productTitle' },
       productName: null,
-      meta: { platform: 'Amazon', listingUrl: cleanUrl },
+      meta,
       parseDom: (pageHtml, resolvedUrl, pageType) =>
         parseAmazonReviewsFromHtml(pageHtml, cleanUrl, {
           finalUrl: resolvedUrl,
@@ -1802,10 +2140,14 @@ async function scrapeAmazonReviewsFromUrl(url) {
         }),
     });
 
-    return filterVerifiedCustomerReviews(collected.reviews);
+    return {
+      reviews: filterVerifiedCustomerReviews(collected.reviews),
+      productImage: meta.imageUrl || null,
+      galleryImages: meta.galleryImages || [],
+    };
   } catch (error) {
     console.error('Amazon URL scraping error:', error.message);
-    return [];
+    return { reviews: [], productImage: null, galleryImages: [] };
   }
 }
 
@@ -1830,16 +2172,18 @@ async function scrapeFlipkartPlatform(productName) {
     const parseFlipkartSearchHtml = (html) => {
       const $ = cheerio.load(html);
       const fkLinks = $('a[href*="/p/"]');
-      let match = null;
-      fkLinks.each((_, el) => {
-        if (match) return;
+      let bestMatch = null;
+      fkLinks.each((index, el) => {
         const href = $(el).attr('href');
         const cardContainer = $(el).closest('[data-id], div.cPHDOP, div._1AtVbE, div._75nlfW, div.tUxRFH');
+        const titleNode = cardContainer.find('div.KzDlHZ, div._4rR01T, a.wjcEIp, a.s1Q9rs, a.WKTcLC, a.IRpwTa').first();
         const rawCandidateTitle =
-          extractNodeTextWithSpaces($, $(el)) ||
+          $(el).find('div.KzDlHZ, div._4rR01T').first().text() ||
           $(el).attr('title') ||
           $(el).find('img').attr('alt') ||
-          cardContainer.find('a[title], div.KzDlHZ, div._4rR01T, a.s1Q9rs, a.wjcEIp, a.WKTcLC, a.IRpwTa').first().text() ||
+          titleNode.attr('title') ||
+          titleNode.text() ||
+          extractNodeTextWithSpaces($, $(el)) ||
           extractNodeTextWithSpaces($, $(el).parent().parent()) ||
           '';
         const title = cleanListingTitle(rawCandidateTitle);
@@ -1848,10 +2192,17 @@ async function scrapeFlipkartPlatform(productName) {
         const clean = canonicalizeFlipkartUrl(fullHref, productName);
         const pid = extractFlipkartPid(clean);
         if (clean.includes('/p/') && pid && matchesCandidateTitle(productName, title, clean)) {
-          match = { listingId: pid, listingUrl: clean, pageTitle: title || null };
+          const score = scoreCandidateMatch(productName, title, clean, { index });
+          if (!bestMatch || score > bestMatch.score) {
+            const cardImg = normalizeProductImageUrl(
+              cardContainer.find('img.DByuf4, img._396cs4, img._2r_T1I, img').first().attr('src') ||
+              $(el).find('img').first().attr('src')
+            );
+            bestMatch = { listingId: pid, listingUrl: clean, pageTitle: title || null, imageUrl: cardImg, score };
+          }
         }
       });
-      return match;
+      return bestMatch;
     };
 
     const parseFlipkartSearchItem = (item) => {
@@ -1864,14 +2215,17 @@ async function scrapeFlipkartPlatform(productName) {
           listingId: pid,
           listingUrl: clean,
           pageTitle: cleanListingTitle(item.title) || null,
+          score: scoreCandidateMatch(productName, item.title, clean),
         };
       }
       return null;
     };
 
+    const altSearchTerms = /\bmi\b/i.test(searchTerms) ? searchTerms.replace(/\bmi\b/gi, 'xiaomi') : null;
     const discovery = await discoverStoreCandidate({
       searchUrl: searchFallbackUrl,
       ddgQuery: `site:flipkart.com ${searchTerms}`,
+      altDdgQuery: altSearchTerms ? `site:flipkart.com ${altSearchTerms}` : null,
       waitForSelector: 'a[href*="/p/"]',
       parseSearchHtml: parseFlipkartSearchHtml,
       parseSearchItem: parseFlipkartSearchItem,
@@ -1883,8 +2237,11 @@ async function scrapeFlipkartPlatform(productName) {
       meta.listingId = discovery.candidate.listingId;
       meta.listingUrl = discovery.candidate.listingUrl;
       meta.pageTitle = discovery.candidate.pageTitle;
+      meta.imageUrl = discovery.candidate.imageUrl || null;
+      console.log(`Flipkart candidate: ${meta.listingId} (${meta.pageTitle || 'untitled'})`);
     } else {
       if (discovery.sawBlocked) meta.status = 'blocked';
+      console.log(`Flipkart discovery: no verified listing (status: ${meta.status})`);
       return { reviews: [], meta };
     }
 
@@ -1927,8 +2284,9 @@ async function scrapeFlipkartReviewsFromUrl(url) {
   try {
     const cleanUrl = canonicalizeFlipkartUrl(url);
     const pid = extractFlipkartPid(cleanUrl);
-    if (!cleanUrl.includes('/p/') || !pid) return [];
+    if (!cleanUrl.includes('/p/') || !pid) return { reviews: [], productImage: null };
 
+    const meta = { platform: 'Flipkart', listingUrl: cleanUrl, imageUrl: null };
     const pagesToTry = [
       cleanUrl.replace(/\/p\//, '/product-reviews/'),
       cleanUrl,
@@ -1942,7 +2300,7 @@ async function scrapeFlipkartReviewsFromUrl(url) {
         nextPageSelector: 'a._1LKTO3:last-child, a._9QVEpD:last-child',
       },
       productName: null,
-      meta: { platform: 'Flipkart', listingUrl: cleanUrl },
+      meta,
       parseDom: (pageHtml, resolvedUrl, pageType) =>
         parseFlipkartReviewsFromHtml(pageHtml, cleanUrl, {
           finalUrl: resolvedUrl,
@@ -1951,10 +2309,14 @@ async function scrapeFlipkartReviewsFromUrl(url) {
         }),
     });
 
-    return filterVerifiedCustomerReviews(collected.reviews);
+    return {
+      reviews: filterVerifiedCustomerReviews(collected.reviews),
+      productImage: meta.imageUrl || null,
+      galleryImages: meta.galleryImages || [],
+    };
   } catch (error) {
     console.error('Flipkart URL scraping error:', error.message);
-    return [];
+    return { reviews: [], productImage: null, galleryImages: [] };
   }
 }
 
@@ -1986,6 +2348,7 @@ module.exports = {
   filterVerifiedCustomerReviewsWithStats,
   countPositiveReviewSignals,
   matchesCandidateTitle,
+  scoreCandidateMatch,
   extractAmazonAsin,
   extractFlipkartPid,
   isValidCustomerReview,

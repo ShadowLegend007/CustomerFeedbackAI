@@ -474,3 +474,23 @@ body,
     flex-shrink: 0;
   }
 }
+
+/* Native top-layer image viewer dialog (prevents page scroll behind modal without locking root overflow) */
+dialog.dossier-image-dialog:modal {
+  overscroll-behavior: contain;
+  padding: 0;
+  border: none;
+  background: transparent;
+  width: min(92vw, 860px);
+  max-width: min(92vw, 860px);
+  max-height: 92vh;
+  margin: auto;
+  overflow: auto;
+}
+
+dialog.dossier-image-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(29, 27, 25, 0.78);
+  backdrop-filter: blur(2px);
+}
