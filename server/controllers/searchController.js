@@ -71,7 +71,7 @@ async function searchProduct(req, res) {
 
     console.log(`Searching for reviews of ${productName}`);
 
-    const fetchWithTimeout = async (fn, name, label, fallbackValue, timeout = 55000) => {
+    const fetchWithTimeout = async (fn, name, label, fallbackValue, timeout = 35000) => {
       let timer;
       const timeoutPromise = new Promise((resolve) => {
         timer = setTimeout(() => {

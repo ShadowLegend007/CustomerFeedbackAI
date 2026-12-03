@@ -59,6 +59,37 @@ export default function AnalyzePage() {
     setValidationError('');
   };
 
+  const fetchAnalysis = async (endpointUrl, options = {}, fallbackMsg = 'Failed to fetch results') => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const res = await fetch(endpointUrl, { ...options, signal: controller.signal });
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+      if (!res.ok) {
+        throw new Error(data?.message || `${fallbackMsg} (HTTP ${res.status})`);
+      }
+      return data;
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw new Error('Request timed out after 45s while querying storefronts. Please retry.');
+      }
+      if (err instanceof TypeError || /failed to fetch|networkerror/i.test(err?.message || '')) {
+        setBackendIssue(true);
+        throw new Error(
+          `Could not reach API server at ${getApiBaseUrl()} (service may be restarting or busy). Please retry in a few seconds.`
+        );
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const handleNameSubmit = async (e) => {
     if (e) e.preventDefault();
     const query = productName.trim();
@@ -78,11 +109,11 @@ export default function AnalyzePage() {
     setExpandedAspect(null);
 
     try {
-      const res = await fetch(`${getApiBaseUrl()}/search/${encodeURIComponent(query)}`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || 'Failed to fetch results');
-      }
+      const data = await fetchAnalysis(
+        `${getApiBaseUrl()}/search/${encodeURIComponent(query)}`,
+        {},
+        'Failed to fetch results'
+      );
       setAnalysisData(data);
     } catch (err) {
       console.error('Search error:', err);
@@ -118,15 +149,15 @@ export default function AnalyzePage() {
     setExpandedAspect(null);
 
     try {
-      const res = await fetch(`${getApiBaseUrl()}/url`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productUrl: url }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || 'Failed to process URL');
-      }
+      const data = await fetchAnalysis(
+        `${getApiBaseUrl()}/url`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ productUrl: url }),
+        },
+        'Failed to process URL'
+      );
       setAnalysisData(data);
     } catch (err) {
       console.error('URL search error:', err);

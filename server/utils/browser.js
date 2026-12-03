@@ -5,15 +5,42 @@ const { autoScroll } = require('./urlHelper');
 let browser = null;
 let launchPromise = null;
 let browserQueue = Promise.resolve();
+let idleTimer = null;
+
+const IDLE_CLOSE_MS = Math.max(5000, parseInt(process.env.PUPPETEER_IDLE_CLOSE_MS || '20000', 10) || 20000);
+const BLOCKED_RESOURCE_TYPES = new Set(['image', 'font', 'media', 'stylesheet', 'other']);
+const BLOCKED_HOST_REGEX = /(?:doubleclick\.net|googlesyndication\.com|googletagmanager\.com|google-analytics\.com|amazon-adsystem\.com|criteo\.com|scorecardresearch\.com)/i;
+
+function clearIdleClose() {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdleClose() {
+  clearIdleClose();
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    closeBrowser().catch(() => {});
+  }, IDLE_CLOSE_MS);
+  if (typeof idleTimer.unref === 'function') {
+    idleTimer.unref();
+  }
+}
 
 function enqueueBrowserTask(taskFn) {
+  clearIdleClose();
   const next = browserQueue.then(taskFn, taskFn);
   browserQueue = next.catch(() => {});
-  return next;
+  return next.finally(() => {
+    scheduleIdleClose();
+  });
 }
 
 function getLaunchConfig() {
-  const headlessEnv = String(process.env.PUPPETEER_HEADLESS || 'new').trim().toLowerCase();
+  const defaultHeadless = process.env.RENDER ? 'shell' : 'new';
+  const headlessEnv = String(process.env.PUPPETEER_HEADLESS || defaultHeadless).trim().toLowerCase();
   const headless =
     headlessEnv === 'false' || headlessEnv === '0'
       ? false
@@ -29,11 +56,14 @@ function getLaunchConfig() {
     '--no-first-run',
     '--no-zygote',
     '--disable-gpu',
+    '--disable-software-rasterizer',
     '--disable-extensions',
     '--disable-background-networking',
     '--disable-default-apps',
     '--disable-sync',
     '--mute-audio',
+    '--blink-settings=imagesEnabled=false',
+    '--js-flags=--max-old-space-size=128',
     '--lang=en-IN',
   ];
 
@@ -134,11 +164,11 @@ async function fetchPageWithBrowser(targetUrl, options = {}) {
       page.setDefaultNavigationTimeout(timeout);
       page.setDefaultTimeout(timeout);
 
-      // Block images, fonts, and media to keep page loads fast and light
+      // Block heavy visual assets & analytics/ad trackers to stay well under 512MB RAM
       await page.setRequestInterception(true);
       page.on('request', (req) => {
         const resourceType = req.resourceType();
-        if (resourceType === 'image' || resourceType === 'font' || resourceType === 'media') {
+        if (BLOCKED_RESOURCE_TYPES.has(resourceType) || BLOCKED_HOST_REGEX.test(req.url())) {
           req.abort().catch(() => {});
         } else {
           req.continue().catch(() => {});
@@ -204,6 +234,9 @@ async function fetchPageWithBrowser(targetUrl, options = {}) {
     } catch (error) {
       if (page) {
         await page.close().catch(() => {});
+      }
+      if (/Target closed|Session closed|Connection closed/i.test(error?.message || '')) {
+        await closeBrowser().catch(() => {});
       }
       throw error;
     }
