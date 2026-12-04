@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "server/server.js",
   "scripts": {
-    "start": "node server/server.js",
+    "start": "node --max-old-space-size=256 server/server.js",
     "server": "node server/server.js",
     "client": "npm run dev --prefix client",
     "build": "npm run build --prefix client",

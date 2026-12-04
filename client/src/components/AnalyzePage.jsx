@@ -78,7 +78,17 @@ export default function AnalyzePage() {
   };
 
   useEffect(() => {
-    checkHealth();
+    let cancelled = false;
+    checkHealth().then((ok) => {
+      if (!ok && !cancelled) {
+        setTimeout(() => {
+          if (!cancelled) checkHealth();
+        }, 3500);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -96,12 +106,14 @@ export default function AnalyzePage() {
       const res = await fetch(`${getApiBaseUrl()}/health`);
       if (res.ok) {
         setBackendIssue(false);
-      } else {
-        setBackendIssue(true);
+        return true;
       }
+      setBackendIssue(true);
+      return false;
     } catch (err) {
       console.warn('Backend connection health check did not respond.');
       setBackendIssue(true);
+      return false;
     }
   };
 
@@ -111,33 +123,62 @@ export default function AnalyzePage() {
   };
 
   const fetchAnalysis = async (endpointUrl, options = {}, fallbackMsg = 'Failed to fetch results') => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 55000);
-    try {
-      const res = await fetch(endpointUrl, { ...options, signal: controller.signal });
-      let data = null;
+    const runAttempt = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 55000);
       try {
-        data = await res.json();
-      } catch {
-        data = null;
+        const res = await fetch(endpointUrl, { ...options, signal: controller.signal });
+        let data = null;
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+        if (!res.ok) {
+          const err = new Error(data?.message || `${fallbackMsg} (HTTP ${res.status})`);
+          err.status = res.status;
+          throw err;
+        }
+        setBackendIssue(false);
+        return data;
+      } finally {
+        clearTimeout(timer);
       }
-      if (!res.ok) {
-        throw new Error(data?.message || `${fallbackMsg} (HTTP ${res.status})`);
+    };
+
+    try {
+      return await runAttempt();
+    } catch (firstErr) {
+      const isTransientGateway =
+        firstErr?.status === 502 || firstErr?.status === 503 || firstErr?.status === 504;
+      const isNetworkDown =
+        firstErr?.name !== 'AbortError' &&
+        (firstErr instanceof TypeError || /failed to fetch|networkerror/i.test(firstErr?.message || ''));
+
+      if (isTransientGateway || isNetworkDown) {
+        // Wake / wait briefly if Render free tier was spinning up or restarting, then retry once
+        await checkHealth();
+        await new Promise((r) => setTimeout(r, 2500));
+        try {
+          return await runAttempt();
+        } catch (retryErr) {
+          if (retryErr?.name === 'AbortError') {
+            throw new Error('Request timed out after 55s while querying storefronts. Please retry.');
+          }
+          if (retryErr instanceof TypeError || /failed to fetch|networkerror/i.test(retryErr?.message || '')) {
+            setBackendIssue(true);
+            throw new Error(
+              `Could not reach API server at ${getApiBaseUrl()} (service may be restarting or busy). Please retry in a few seconds.`
+            );
+          }
+          throw retryErr;
+        }
       }
-      return data;
-    } catch (err) {
-      if (err?.name === 'AbortError') {
+
+      if (firstErr?.name === 'AbortError') {
         throw new Error('Request timed out after 55s while querying storefronts. Please retry.');
       }
-      if (err instanceof TypeError || /failed to fetch|networkerror/i.test(err?.message || '')) {
-        setBackendIssue(true);
-        throw new Error(
-          `Could not reach API server at ${getApiBaseUrl()} (service may be restarting or busy). Please retry in a few seconds.`
-        );
-      }
-      throw err;
-    } finally {
-      clearTimeout(timer);
+      throw firstErr;
     }
   };
 

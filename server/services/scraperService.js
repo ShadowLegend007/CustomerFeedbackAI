@@ -49,17 +49,17 @@ function isVerifiedBadgeText(text = '') {
 }
 
 function countFlipkartStructuralCards($) {
-  return $('*').filter((_, e) => {
+  return $('div, span, p').filter((_, e) => {
     const ch = $(e).children().length;
     if (ch !== 0) return false;
     return isVerifiedBadgeText($(e).text());
   }).length;
 }
 
-function isJsShell(html = '', finalUrl = '') {
+function isJsShell(html = '', finalUrl = '', $pre = null, preVisibleText = null) {
   if (!html) return true;
-  const $ = cheerio.load(html);
-  const visibleText = getVisibleBodyText($);
+  const $ = $pre || cheerio.load(html);
+  const visibleText = preVisibleText !== null ? preVisibleText : getVisibleBodyText($);
   const lowerVisible = visibleText.toLowerCase();
   if (lowerVisible.includes('something went wrong! please try again later') || (lowerVisible.includes('e002') && lowerVisible.includes('retry'))) {
     return true;
@@ -84,7 +84,7 @@ function isJsShell(html = '', finalUrl = '') {
   // Flipkart SSR HTML renders navbar + footer (>300 chars) with empty main body until JS hydrates
   if (lowerUrl.includes('flipkart.com') && (lowerUrl.includes('/product-reviews/') || lowerUrl.includes('/p/'))) {
     const fkLegacy = $('div.EPC-Eu, div._16PBlr, div._2wzgFH, div._27M-vq, div.col.EPCmJX, div.cPHDOP div.RcXBOT').length;
-    const fkStructural = countFlipkartStructuralCards($);
+    const fkStructural = fkLegacy === 0 ? countFlipkartStructuralCards($) : 0;
     if (fkLegacy === 0 && fkStructural === 0) {
       return true;
     }
@@ -97,12 +97,12 @@ function isJsShell(html = '', finalUrl = '') {
   return false;
 }
 
-function detectPageType(html = '', finalUrl = '') {
+function detectPageType(html = '', finalUrl = '', $pre = null, preVisibleLower = null) {
   const lowerUrl = String(finalUrl || '').toLowerCase();
   if (!html) return 'other';
 
-  const $ = cheerio.load(html);
-  const visibleLower = getVisibleBodyText($).toLowerCase();
+  const $ = $pre || cheerio.load(html);
+  const visibleLower = preVisibleLower !== null ? preVisibleLower : getVisibleBodyText($).toLowerCase();
 
   // Blocked / Sign-in / Captcha URLs and visible DOM challenges
   const pageTitleLower = $('title').text().toLowerCase();
@@ -133,10 +133,13 @@ function detectPageType(html = '', finalUrl = '') {
     return 'blocked';
   }
 
-  const amzContainers = $('[data-hook="review"], [id^="customer_review-"]').length;
-  const fkContainers =
-    $('div.EPC-Eu, div._16PBlr, div._2wzgFH, div._27M-vq, div.col.EPCmJX, div.cPHDOP div.RcXBOT').length +
-    countFlipkartStructuralCards($);
+  const amzContainers = lowerUrl.includes('flipkart.') ? 0 : $('[data-hook="review"], [id^="customer_review-"]').length;
+  const fkContainers = lowerUrl.includes('amazon.')
+    ? 0
+    : (() => {
+        const legacy = $('div.EPC-Eu, div._16PBlr, div._2wzgFH, div._27M-vq, div.col.EPCmJX, div.cPHDOP div.RcXBOT').length;
+        return legacy > 0 || !lowerUrl.includes('flipkart.') ? legacy : countFlipkartStructuralCards($);
+      })();
 
   const isSearchUrl =
     lowerUrl.includes('/s?') ||
@@ -170,8 +173,8 @@ function detectPageType(html = '', finalUrl = '') {
   return 'other';
 }
 
-function detectDiagnosticPageType(html = '', finalUrl = '') {
-  return detectPageType(html, finalUrl);
+function detectDiagnosticPageType(html = '', finalUrl = '', $pre = null) {
+  return detectPageType(html, finalUrl, $pre);
 }
 
 function countDiagnosticReviewContainers(html = '', url = '') {
@@ -1091,14 +1094,16 @@ async function queryDuckDuckGoResults(query, timeout = 4500) {
         items.push({ title, href, snippet: snippet || '' });
       }
     });
-    logFetchDebug({
-      stage: 'search:ddg-html',
-      requestedUrl: ddgUrl,
-      finalUrl,
-      detectedPageType: detectDiagnosticPageType(response.data, finalUrl),
-      reviewContainerCount: items.length,
-      first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
-    });
+    if (isScraperDebugEnabled()) {
+      logFetchDebug({
+        stage: 'search:ddg-html',
+        requestedUrl: ddgUrl,
+        finalUrl,
+        detectedPageType: detectDiagnosticPageType(response.data, finalUrl, $),
+        reviewContainerCount: items.length,
+        first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
+      });
+    }
     if (items.length === 0) throw new Error('No DDG HTML results');
     return items;
   };
@@ -1118,14 +1123,16 @@ async function queryDuckDuckGoResults(query, timeout = 4500) {
         items.push({ title, href, snippet: snippet || '' });
       }
     });
-    logFetchDebug({
-      stage: 'search:ddg-lite',
-      requestedUrl: liteUrl,
-      finalUrl,
-      detectedPageType: detectDiagnosticPageType(response.data, finalUrl),
-      reviewContainerCount: items.length,
-      first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
-    });
+    if (isScraperDebugEnabled()) {
+      logFetchDebug({
+        stage: 'search:ddg-lite',
+        requestedUrl: liteUrl,
+        finalUrl,
+        detectedPageType: detectDiagnosticPageType(response.data, finalUrl, $),
+        reviewContainerCount: items.length,
+        first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
+      });
+    }
     if (items.length === 0) throw new Error('No DDG Lite results');
     return items;
   };
@@ -1147,14 +1154,16 @@ async function queryDuckDuckGoResults(query, timeout = 4500) {
         items.push({ title, href, snippet: snippet || '' });
       }
     });
-    logFetchDebug({
-      stage: 'search:bing',
-      requestedUrl: bingUrl,
-      finalUrl,
-      detectedPageType: detectDiagnosticPageType(response.data, finalUrl),
-      reviewContainerCount: items.length,
-      first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
-    });
+    if (isScraperDebugEnabled()) {
+      logFetchDebug({
+        stage: 'search:bing',
+        requestedUrl: bingUrl,
+        finalUrl,
+        detectedPageType: detectDiagnosticPageType(response.data, finalUrl, $),
+        reviewContainerCount: items.length,
+        first200Chars: (items[0]?.snippet || $('body').text().replace(/\s+/g, ' ').trim()).slice(0, 200),
+      });
+    }
     if (items.length === 0) throw new Error('No Bing results');
     return items;
   };
@@ -1281,35 +1290,40 @@ async function fetchHtml(targetUrl, options = {}) {
     const finalUrl = response.request?.res?.responseUrl || normalizedUrl;
     const htmlStr = typeof response.data === 'string' ? response.data : '';
     const $ = htmlStr ? cheerio.load(htmlStr) : null;
-    const directType = detectPageType(htmlStr, finalUrl);
-    logFetchDebug({
-      stage: 'fetchHtml:direct',
-      requestedUrl: normalizedUrl,
-      finalUrl,
-      detectedPageType: directType,
-      reviewContainerCount: countDiagnosticReviewContainers(htmlStr, finalUrl),
-      first200Chars: $ ? getVisibleBodyText($).slice(0, 200) : '',
-    });
+    const visibleText = $ ? getVisibleBodyText($) : '';
+    const directType = detectPageType(htmlStr, finalUrl, $, visibleText.toLowerCase());
+    if (isScraperDebugEnabled()) {
+      logFetchDebug({
+        stage: 'fetchHtml:direct',
+        requestedUrl: normalizedUrl,
+        finalUrl,
+        detectedPageType: directType,
+        reviewContainerCount: countDiagnosticReviewContainers(htmlStr, finalUrl),
+        first200Chars: visibleText.slice(0, 200),
+      });
+    }
 
     // Only launch Puppeteer lazily when Axios returned blocked or a JS shell (skip auth login redirects)
     const needsBrowser =
       options.allowBrowser !== false &&
       !isLoginWallUrl(finalUrl) &&
-      (directType === 'blocked' || isJsShell(htmlStr, finalUrl));
+      (directType === 'blocked' || isJsShell(htmlStr, finalUrl, $, visibleText));
 
     if (needsBrowser) {
       try {
         const bResult = await fetchPageWithBrowser(normalizedUrl, options);
-        const $b = cheerio.load(bResult.html || '');
-        const bType = detectPageType(bResult.html, bResult.finalUrl);
-        logFetchDebug({
-          stage: 'fetchHtml:puppeteer',
-          requestedUrl: normalizedUrl,
-          finalUrl: bResult.finalUrl,
-          detectedPageType: bType,
-          reviewContainerCount: countDiagnosticReviewContainers(bResult.html, bResult.finalUrl),
-          first200Chars: getVisibleBodyText($b).slice(0, 200),
-        });
+        if (isScraperDebugEnabled()) {
+          const $b = cheerio.load(bResult.html || '');
+          const bType = detectPageType(bResult.html, bResult.finalUrl, $b);
+          logFetchDebug({
+            stage: 'fetchHtml:puppeteer',
+            requestedUrl: normalizedUrl,
+            finalUrl: bResult.finalUrl,
+            detectedPageType: bType,
+            reviewContainerCount: countDiagnosticReviewContainers(bResult.html, bResult.finalUrl),
+            first200Chars: getVisibleBodyText($b).slice(0, 200),
+          });
+        }
         return bResult;
       } catch (pErr) {
         console.error(`[SCRAPER_ERROR] Lazy Puppeteer fallback failed for ${normalizedUrl}:`, pErr.message);
@@ -1318,26 +1332,30 @@ async function fetchHtml(targetUrl, options = {}) {
 
     return { html: response.data, htmlPages: [response.data], source: 'direct', finalUrl };
   } catch (directErr) {
-    logFetchDebug({
-      stage: 'fetchHtml:direct_error',
-      requestedUrl: normalizedUrl,
-      finalUrl: directErr.request?.res?.responseUrl || null,
-      detectedPageType: 'error',
-      reviewContainerCount: 0,
-      first200Chars: directErr.message.slice(0, 200),
-    });
+    if (isScraperDebugEnabled()) {
+      logFetchDebug({
+        stage: 'fetchHtml:direct_error',
+        requestedUrl: normalizedUrl,
+        finalUrl: directErr.request?.res?.responseUrl || null,
+        detectedPageType: 'error',
+        reviewContainerCount: 0,
+        first200Chars: directErr.message.slice(0, 200),
+      });
+    }
     if (options.allowBrowser !== false) {
       try {
         const bResult = await fetchPageWithBrowser(normalizedUrl, options);
-        const $b = cheerio.load(bResult.html || '');
-        logFetchDebug({
-          stage: 'fetchHtml:puppeteer',
-          requestedUrl: normalizedUrl,
-          finalUrl: bResult.finalUrl,
-          detectedPageType: detectPageType(bResult.html, bResult.finalUrl),
-          reviewContainerCount: countDiagnosticReviewContainers(bResult.html, bResult.finalUrl),
-          first200Chars: getVisibleBodyText($b).slice(0, 200),
-        });
+        if (isScraperDebugEnabled()) {
+          const $b = cheerio.load(bResult.html || '');
+          logFetchDebug({
+            stage: 'fetchHtml:puppeteer',
+            requestedUrl: normalizedUrl,
+            finalUrl: bResult.finalUrl,
+            detectedPageType: detectPageType(bResult.html, bResult.finalUrl, $b),
+            reviewContainerCount: countDiagnosticReviewContainers(bResult.html, bResult.finalUrl),
+            first200Chars: getVisibleBodyText($b).slice(0, 200),
+          });
+        }
         return bResult;
       } catch (pErr) {
         console.error(`[SCRAPER_ERROR] Lazy Puppeteer fallback failed for ${normalizedUrl}:`, pErr.message);

@@ -44,6 +44,18 @@ app.use((req, res, next) => {
   next();
 });
 
+// Defensive API error handler so unhandled route errors keep CORS + JSON shape
+app.use((err, req, res, next) => {
+  console.error('Express route error:', err?.message || err);
+  if (res.headersSent) return next(err);
+  if (req.path.startsWith('/api')) {
+    return res.status(err?.status || 500).json({
+      message: err?.message || 'Internal server error',
+    });
+  }
+  next(err);
+});
+
 let keepAliveTask = null;
 
 async function shutdown() {

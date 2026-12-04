@@ -64,6 +64,7 @@ function getLaunchConfig() {
     '--mute-audio',
     '--disable-blink-features=AutomationControlled',
     '--blink-settings=imagesEnabled=false',
+    '--renderer-process-limit=1',
     '--js-flags=--max-old-space-size=128',
     '--lang=en-IN',
   ];
