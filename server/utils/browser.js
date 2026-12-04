@@ -181,6 +181,18 @@ async function fetchPageWithBrowser(targetUrl, options = {}) {
 
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout });
 
+      const settleFrameContent = async () => {
+        try {
+          return { html: await page.content(), url: page.url() };
+        } catch (err) {
+          if (/detached Frame|Execution context was destroyed/i.test(err?.message || '')) {
+            await new Promise((r) => setTimeout(r, 700));
+            return { html: await page.content(), url: page.url() };
+          }
+          throw err;
+        }
+      };
+
       if (options.waitForSelector) {
         await page.waitForSelector(options.waitForSelector, { timeout: selectorTimeout }).catch(() => {});
       }
@@ -204,13 +216,14 @@ async function fetchPageWithBrowser(targetUrl, options = {}) {
         await autoScroll(page, 2);
       }
 
-      const htmlPages = [await page.content()];
-      let finalUrl = page.url();
+      const initialPage = await settleFrameContent();
+      const htmlPages = [initialPage.html];
+      let finalUrl = initialPage.url;
 
       // Optional pagination up to configurable cap with polite delay
       if (options.nextPageSelector && maxPages > 1) {
         for (let p = 1; p < maxPages; p++) {
-          const nextBtn = await page.$(options.nextPageSelector);
+          const nextBtn = await page.$(options.nextPageSelector).catch(() => null);
           if (!nextBtn) break;
           await new Promise((r) => setTimeout(r, pageDelayMs));
           await Promise.all([
@@ -221,8 +234,9 @@ async function fetchPageWithBrowser(targetUrl, options = {}) {
             await page.waitForSelector(options.waitForSelector, { timeout: selectorTimeout }).catch(() => {});
           }
           await autoScroll(page, 2);
-          htmlPages.push(await page.content());
-          finalUrl = page.url();
+          const settledNext = await settleFrameContent();
+          htmlPages.push(settledNext.html);
+          finalUrl = settledNext.url;
         }
       }
 

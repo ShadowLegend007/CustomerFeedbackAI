@@ -498,8 +498,6 @@ function isValidCustomerReview(title = '', text = '', url = '', meta = {}) {
     'skip to main content',
     'online at best price with offers in india',
     'did you check ebay',
-    'xiaomi singapore',
-    'xiaomi official',
     'oneclearwinner',
     'one clear winner',
     '.com - stop browsing',
@@ -516,51 +514,24 @@ function isValidCustomerReview(title = '', text = '', url = '', meta = {}) {
     }
   }
 
-  // Only reject product-spec marketing buzzwords on unprovenanced snippets (real DOM buyers mention colors/stylus/chips)
-  if (!meta.requireProvenance) {
-    const unprovenancedProductSpecs = [
-      'equipped with ai-powered tools',
-      'seamless performance for work and play',
-      'crystal-clear displays',
-      'crystal-clear screens',
-      'supports focus pen',
-      'ultra slim metal design',
-      'flagship snapdragon',
-      'smartchoice',
-      '[smartchoice]',
-      'nano texture',
-      "creator's edition",
-      '68 bn+ colours',
-      'hyperai',
-      'wi-fi 7',
-      'titanium blue',
-      'graphite grey',
-    ];
-    for (const phrase of unprovenancedProductSpecs) {
-      if (combined.includes(phrase)) {
-        return false;
-      }
-    }
-  }
-
   // 5. Must not start with retail shopping action verbs or meta actions
   if (/^(shop|buy|order|purchase|compare|find deals|browse|discover top products|read latest reviews|find helpful customer reviews)\b/i.test(rawText)) {
     return false;
   }
 
-  // 6. Reject pure Hardware Specification lines (e.g. "8GB RAM, 128GB ROM, Wi-Fi, Quad Speakers...")
+  // 6. Reject pure Hardware Specification lines (e.g. "8GB RAM | 128GB ROM | 11.2-inch | 8000 mAh")
   const specPatterns = [
     /\b\d+\s*gb\s*ram\b/i,
     /\b\d+\s*gb\s*rom\b/i,
     /\b\d+\s*gb\s*(?:storage|internal)\b/i,
     /\b\d+(?:\.\d+)?\s*(?:inch|-inch|cm)\b/i,
-    /\b(?:lcd|oled|amoled|ips)\s*\d+(?:\.\d+)?k\b/i,
+    /\b(?:lcd|oled|amoled|ips)\s*\d+(?:\.\d+)?k?\b/i,
     /\b\d{3,5}\s*mah\b/i,
-    /\bquad speakers\b/i,
+    /\b\d+\s*hz\b/i,
     /\bwi-fi\s*\d*\b/i,
   ];
   const specMatches = specPatterns.filter((pattern) => pattern.test(combined)).length;
-  if (specMatches >= 2 && (combined.includes('|') || combined.includes('snapdragon') || combined.includes('dolby atmos') || combined.includes('quad speakers'))) {
+  if (specMatches >= 2 && (combined.includes('|') || combined.includes(' · ') || specMatches >= 3)) {
     const hasConversationalOpinion = /(?:i bought|i have been using|using this for|my experience|after \d+ (?:days|weeks|months)|worth the|waste of|disappointed|happy with|lags|smooth|issues?|in my opinion)/i.test(combined);
     if (!hasConversationalOpinion) {
       return false;
@@ -1671,7 +1642,7 @@ const ACCESSORY_WORDS = [
 ];
 const STRICT_TIER_WORDS = ['ultra', 'fe'];
 const CONDITIONAL_TIER_WORDS = ['plus', 'pro', 'max', 'mini', 'lite', 'fold', 'flip', 'air'];
-const PRIMARY_PRODUCT_WORDS = /\b(?:laptop|macbook|notebook|ultrabook|headphone|headphones|headset|earbuds|earphones|keyboard|mouse|smartphone|phone|tablet|monitor|dash\s?cam|dashcam|camera|speaker|tv|television|car)\b/i;
+const PRIMARY_PRODUCT_WORDS = /\b(?:laptop|notebook|ultrabook|desktop|pc|headphone|headphones|headset|earbuds|earphones|keyboard|mouse|smartphone|phone|tablet|monitor|dash\s?cam|dashcam|camera|speaker|soundbar|tv|television|smartwatch|watch|console|printer|router|vacuum|trimmer|appliance|car)\b/i;
 
 function isAccessoryListing(qLower, titleLower) {
   const queryHasAccessory = ACCESSORY_WORDS.some((w) => new RegExp(`\\b${w}\\b`, 'i').test(qLower));
@@ -1715,15 +1686,36 @@ function isAccessoryListing(qLower, titleLower) {
 
 const QUERY_STOPWORDS = new Set(['for', 'the', 'and', 'with', 'buy', 'of', 'in', 'on', 'to', 'by', 'from']);
 const QUERY_OPTIONAL_WORDS = new Set(['review', 'reviews', 'price', 'india', 'online', 'series', 'edition']);
-const TOKEN_ALIASES = {
-  mi: ['mi', 'xiaomi'],
-  xiaomi: ['xiaomi', 'mi'],
-};
+
+function expandAlternateSearchTerms(searchTerms = '') {
+  const words = String(searchTerms || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return null;
+  // Dynamically join adjacent short spaced words (e.g. "Mac Book Air" -> "MacBook Air", "Zen Book 14" -> "ZenBook 14")
+  for (let i = 0; i < words.length - 1; i++) {
+    const a = words[i].toLowerCase();
+    const b = words[i + 1].toLowerCase();
+    if (
+      /^[a-z]{1,3}$/.test(a) &&
+      /^[a-z]{3,6}$/.test(b) &&
+      !QUERY_STOPWORDS.has(a) &&
+      !QUERY_STOPWORDS.has(b) &&
+      !QUERY_OPTIONAL_WORDS.has(a) &&
+      !QUERY_OPTIONAL_WORDS.has(b)
+    ) {
+      const joined = [...words.slice(0, i), `${words[i]}${words[i + 1]}`, ...words.slice(i + 2)].join(' ');
+      return joined.toLowerCase() !== String(searchTerms).toLowerCase() ? joined : null;
+    }
+  }
+  return null;
+}
 
 function stripUrlQueryAndRef(rawUrl = '') {
   return String(rawUrl || '')
     .split(/[?#]/)[0]
-    .replace(/\/ref=[^/]+/gi, '');
+    .replace(/\/ref=[^/]+/gi, '')
+    // Strip opaque ASIN/PID/ITM IDs so hex digits (e.g. /p/itm3abc) never false-match model numbers
+    .replace(/\/(?:dp|gp\/product)\/[A-Z0-9]{10}\b/gi, '')
+    .replace(/\/p\/itm[a-z0-9]+\b/gi, '');
 }
 
 function stripSupportClauses(titleLower = '') {
@@ -1735,21 +1727,56 @@ function stripSupportClauses(titleLower = '') {
 
 function matchesSingleToken(token, target, targetCompact) {
   const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Pure-digit model numbers (e.g. "3", "8", "15") must not match decimals (1.3), hex IDs, or specs (8 GB, 300mAh)
+  if (/^\d+$/.test(token)) {
+    return new RegExp(
+      `(?<![0-9.])${escaped}(?:rd|nd|th|st)?(?![0-9a-z.])(?!\\s*(?:gb|tb|mb|kb|mp|hz|mah|wh|w|mm|cm|inch|inches|hrs?|hours?|days?|rating|star|stars)\\b)`,
+      'i'
+    ).test(target);
+  }
   const boundarySuffix = token.length >= 4 ? '(?:\\d|s?\\b)' : '(?:\\d|\\b)';
   if (new RegExp(`\\b${escaped}${boundarySuffix}`, 'i').test(target)) return true;
   if (token.length >= 5 && token.endsWith('s')) {
     const stem = token.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (new RegExp(`\\b${stem}s?\\b`, 'i').test(target)) return true;
   }
-  if ((/\d/.test(token) || token.length >= 6) && targetCompact.includes(token)) {
+  if ((/\d/.test(token) && token.length >= 2 || token.length >= 6) && targetCompact.includes(token)) {
+    return true;
+  }
+  return false;
+}
+
+function matchesLeadingBrandAbbreviation(brandToken, target) {
+  if (!brandToken || /\d/.test(brandToken)) return false;
+  const escaped = brandToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Short brand prefix (e.g. "moto" -> "motorola", "logi" -> "logitech")
+  if (brandToken.length >= 3 && new RegExp(`\\b${escaped}[a-z]{2,}\\b`, 'i').test(target)) {
+    return true;
+  }
+  // 2-char sub-brand suffix/rebrand (e.g. "mi" -> "xiaomi")
+  if (brandToken.length === 2 && new RegExp(`\\b[a-z]{2,}${escaped}\\b`, 'i').test(target)) {
     return true;
   }
   return false;
 }
 
 function candidateHasToken(token, target, targetCompact) {
-  const variants = TOKEN_ALIASES[token] || [token];
-  return variants.some((v) => matchesSingleToken(v, target, targetCompact));
+  return matchesSingleToken(token, target, targetCompact);
+}
+
+function getCompoundCoveredWords(tokens = [], target = '', targetCompact = '') {
+  const covered = new Set();
+  for (let i = 0; i < tokens.length - 1; i++) {
+    const a = tokens[i];
+    const b = tokens[i + 1];
+    if (/\d/.test(a) || /\d/.test(b)) continue;
+    const combined = `${a}${b}`;
+    if (combined.length >= 4 && matchesSingleToken(combined, target, targetCompact)) {
+      covered.add(a);
+      covered.add(b);
+    }
+  }
+  return covered;
 }
 
 function extractQueryMatchTokens(query = '') {
@@ -1809,30 +1836,90 @@ function matchesCandidateTitle(query = '', candidateTitle = '', candidateUrl = '
     }
   }
 
-  // Every distinctive brand/product/variant word MUST match (prevents wrong sibling variants like "XS Series Natural" for "XS Series Flow")
+  const compoundCovered = getCompoundCoveredWords(tokens, target, targetCompact);
+
+  // Every distinctive brand/product/variant word MUST match (allowing joined compounds or leading brand abbreviations when remaining product/model tokens match)
   const requiredWords = alphaRequired.length > 0 ? alphaRequired : significant.filter((t) => !/\d/.test(t));
-  for (const word of requiredWords) {
-    if (!candidateHasToken(word, target, targetCompact)) {
-      return false;
+  const nonLeadingTotal = Math.max(0, requiredWords.length - 1) + modelTokens.length;
+  const hasStrongModelOrMultipleRest =
+    nonLeadingTotal >= 2 || modelTokens.some((m) => m.length >= 3);
+  for (let i = 0; i < requiredWords.length; i++) {
+    const word = requiredWords[i];
+    if (compoundCovered.has(word) || candidateHasToken(word, target, targetCompact)) continue;
+    if (
+      i === 0 &&
+      (word.length >= 3 ? nonLeadingTotal >= 1 : hasStrongModelOrMultipleRest) &&
+      matchesLeadingBrandAbbreviation(word, target)
+    ) {
+      continue;
     }
+    return false;
   }
 
   return true;
+}
+
+function isLooseCandidateMatch(query = '', candidateTitle = '', candidateUrl = '') {
+  const cleanedCandidate = cleanListingTitle(candidateTitle);
+  const qLower = String(query || '').toLowerCase();
+  const titleLower = cleanedCandidate.toLowerCase();
+  if (!cleanedCandidate || cleanedCandidate.length < 4 || isAccessoryListing(qLower, titleLower)) {
+    return false;
+  }
+  const cleanUrl = stripUrlQueryAndRef(candidateUrl);
+  const target = `${cleanedCandidate} ${cleanUrl}`.toLowerCase();
+  const targetCompact = target.replace(/[\s_-]+/g, '');
+  const { tokens, significant, alphaRequired } = extractQueryMatchTokens(qLower);
+  const compoundCovered = getCompoundCoveredWords(tokens, target, targetCompact);
+  const coreWords = alphaRequired.length > 0 ? alphaRequired : significant;
+  if (coreWords.length === 0) return false;
+  const hitCount = coreWords.filter(
+    (w) => compoundCovered.has(w) || candidateHasToken(w, target, targetCompact)
+  ).length;
+  return hitCount >= 1 && (hitCount >= Math.min(2, coreWords.length) || compoundCovered.size > 0);
+}
+
+function extractVariantHint(title = '') {
+  const parts = [];
+  const sizeMatch =
+    String(title).match(/\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:-?\s*inch(?:es)?|")\b/i) ||
+    String(title).match(/\b([34]\d)\s*mm\b/i);
+  if (sizeMatch) {
+    parts.push(/mm\b/i.test(sizeMatch[0]) ? `${sizeMatch[1]}mm` : `${sizeMatch[1]}-inch`);
+  }
+  const specMatch =
+    String(title).match(/\b((?:M[1-5]|Core\s+(?:Ultra\s+)?i?[3579]|Ryzen\s+[3579]|Snapdragon\s+[0-9a-z+]+|\d+(?:st|nd|rd|th)\s+Gen)(?:\s+(?:Pro|Max|Ultra))?)\b/i) ||
+    String(title).match(/\b(\d{2,4}\s*(?:GB|TB))\b/i);
+  if (specMatch) parts.push(specMatch[1].toUpperCase().replace(/\s+/g, ' '));
+  const yearMatch = String(title).match(/\b(20[12]\d)\b/);
+  if (yearMatch) parts.push(yearMatch[1]);
+  const tierMatch = String(title).match(/\b(Ultra|Plus|Pro|Max|Mini|Lite|FE|SE)\b/i);
+  if (tierMatch && !parts.some((p) => p.toLowerCase().includes(tierMatch[1].toLowerCase()))) {
+    parts.push(tierMatch[1].toUpperCase());
+  }
+  return parts.length > 0 ? parts.slice(0, 3).join(' · ') : null;
 }
 
 function scoreCandidateMatch(query = '', candidateTitle = '', candidateUrl = '', opts = {}) {
   const qLower = String(query || '').toLowerCase().trim();
   const titleLower = cleanListingTitle(candidateTitle).toLowerCase();
   const titleCompact = titleLower.replace(/[\s_-]+/g, '');
-  const { significant } = extractQueryMatchTokens(qLower);
+  const { tokens, significant } = extractQueryMatchTokens(qLower);
+  const compoundCovered = getCompoundCoveredWords(tokens, titleLower, titleCompact);
 
   let score = 0;
-  const matchedInTitle = significant.filter((t) => candidateHasToken(t, titleLower, titleCompact)).length;
+  const matchedInTitle = significant.filter(
+    (t) => compoundCovered.has(t) || candidateHasToken(t, titleLower, titleCompact)
+  ).length;
   if (significant.length > 0) {
     score += Math.round((matchedInTitle / significant.length) * 40);
     if (matchedInTitle === significant.length) score += 35;
   }
-  if (qLower.length >= 4 && titleLower.includes(qLower)) score += 30;
+  const qCompact = qLower.replace(/[\s_-]+/g, '');
+  if (qLower.length >= 4 && (titleLower.includes(qLower) || (qCompact.length >= 6 && titleCompact.includes(qCompact)))) {
+    score += 30;
+  }
+  if (/amazon\.in/i.test(candidateUrl || '')) score += 10;
   if (opts.isSponsored) score -= 25;
   if (typeof opts.index === 'number') score -= opts.index * 0.5;
   return score;
@@ -1841,6 +1928,17 @@ function scoreCandidateMatch(query = '', candidateTitle = '', candidateUrl = '',
 // -------------------------------------------------------------
 // Amazon Scraper: Discovery -> Canonical ASIN -> DOM Review Containers Only
 // -------------------------------------------------------------
+function mergeTentativeLists(targetList, items = [], maxItems = 6) {
+  const seen = new Set(targetList.map((t) => t.listingId || t.listingUrl));
+  for (const item of items) {
+    if (!item || targetList.length >= maxItems) break;
+    const key = item.listingId || item.listingUrl;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    targetList.push(item);
+  }
+}
+
 async function discoverStoreCandidate({
   searchUrl,
   ddgQuery,
@@ -1851,7 +1949,8 @@ async function discoverStoreCandidate({
   label,
 }) {
   let sawBlocked = false;
-  const directPromise = fetchHtml(searchUrl, { timeout: 5000, allowBrowser: false });
+  const tentative = [];
+  const directPromise = fetchHtml(searchUrl, { timeout: 6500, allowBrowser: false });
   const searchEnginePromise = altDdgQuery
     ? Promise.allSettled([
         queryDuckDuckGoResults(ddgQuery, 4500),
@@ -1867,8 +1966,10 @@ async function discoverStoreCandidate({
     if (detectPageType(html, finalUrl || searchUrl) === 'blocked') {
       sawBlocked = true;
     } else {
-      const hit = parseSearchHtml(html);
-      if (hit) return { candidate: hit, sawBlocked: false };
+      const parsed = parseSearchHtml(html);
+      if (parsed?.tentative) mergeTentativeLists(tentative, parsed.tentative);
+      const hit = parsed?.candidate !== undefined ? parsed.candidate : parsed;
+      if (hit) return { candidate: hit, tentative, sawBlocked: false };
     }
   } else if (directRes.status === 'rejected') {
     const errMsg = directRes.reason?.message || '';
@@ -1880,26 +1981,44 @@ async function discoverStoreCandidate({
 
   if (searchRes.status === 'fulfilled' && Array.isArray(searchRes.value)) {
     let bestHit = null;
+    const ddgCandidates = [];
     for (const item of searchRes.value) {
-      const hit = parseSearchItem(item);
-      if (hit && (!bestHit || (hit.score || 0) > (bestHit.score || 0))) {
-        bestHit = hit;
+      const parsedItem = parseSearchItem(item);
+      if (parsedItem?.candidate) {
+        ddgCandidates.push(parsedItem.candidate);
+        if (!bestHit || (parsedItem.candidate.score || 0) > (bestHit.score || 0)) {
+          bestHit = parsedItem.candidate;
+        }
+      } else if (parsedItem?.tentativeItem) {
+        ddgCandidates.push(parsedItem.tentativeItem);
+      } else if (parsedItem && parsedItem.listingId) {
+        ddgCandidates.push(parsedItem);
+        if (!bestHit || (parsedItem.score || 0) > (bestHit.score || 0)) {
+          bestHit = parsedItem;
+        }
       }
     }
-    if (bestHit) return { candidate: bestHit, sawBlocked: false };
+    ddgCandidates.sort((a, b) => (b.score || 0) - (a.score || 0));
+    mergeTentativeLists(
+      tentative,
+      ddgCandidates.filter((c) => !bestHit || c.listingId !== bestHit.listingId)
+    );
+    if (bestHit) return { candidate: bestHit, tentative, sawBlocked: false };
   }
 
   try {
     const { html, finalUrl } = await fetchHtml(searchUrl, {
-      timeout: 13000,
+      timeout: 11000,
       skipScroll: true,
       waitForSelector,
     });
     if (detectPageType(html, finalUrl || searchUrl) === 'blocked') {
-      return { candidate: null, sawBlocked: true };
+      return { candidate: null, tentative, sawBlocked: true };
     }
-    const hit = parseSearchHtml(html);
-    if (hit) return { candidate: hit, sawBlocked: false };
+    const parsed = parseSearchHtml(html);
+    if (parsed?.tentative) mergeTentativeLists(tentative, parsed.tentative);
+    const hit = parsed?.candidate !== undefined ? parsed.candidate : parsed;
+    if (hit) return { candidate: hit, tentative, sawBlocked: false };
     const $p = cheerio.load(html || '');
     if ($p('[data-component-type="s-search-result"], div.s-result-item[data-asin], a[href*="/p/"]').length > 0) {
       sawBlocked = false;
@@ -1908,7 +2027,7 @@ async function discoverStoreCandidate({
     console.log(`${label} browser search note (${searchUrl}): ${err.message}`);
   }
 
-  return { candidate: null, sawBlocked };
+  return { candidate: null, tentative, sawBlocked };
 }
 
 async function collectStoreReviews({
@@ -1995,7 +2114,7 @@ async function collectStoreReviews({
   for (const targetUrl of browserCandidates) {
     if (hasEnough()) break;
     try {
-      const res = await fetchHtml(targetUrl, { ...pageOptions, timeout: 14000 });
+      const res = await fetchHtml(targetUrl, { ...pageOptions, timeout: 11000 });
       processFetchResult(res, targetUrl, false);
     } catch (err) {
       console.log(`${meta?.platform || 'Store'} DOM fetch note (${targetUrl}): ${err.message}`);
@@ -2024,25 +2143,45 @@ async function scrapeAmazonPlatform(productName) {
       const $ = cheerio.load(html);
       const cards = $('[data-component-type="s-search-result"], div.s-result-item[data-asin]');
       let bestMatch = null;
+      const tentative = [];
       cards.each((index, el) => {
         const asin = ($(el).attr('data-asin') || '').trim().toUpperCase();
+        if (!asin || !/^[A-Z0-9]{10}$/.test(asin)) return;
         const title = cleanListingTitle(
           extractNodeTextWithSpaces($, $(el).find('h2')) ||
           $(el).find('a.a-link-normal span.a-text-normal').first().text()
         );
-        const candidateUrl = asin ? `https://www.amazon.in/dp/${asin}` : '';
-        if (asin && /^[A-Z0-9]{10}$/.test(asin) && matchesCandidateTitle(productName, title, candidateUrl)) {
-          const isSponsored =
-            $(el).hasClass('AdHolder') ||
-            $(el).find('.puis-sponsored-label-text, [data-component-type="sp-sponsored-result"], [aria-label*="Sponsored"], span.puis-label-popover-default').length > 0;
-          const score = scoreCandidateMatch(productName, title, candidateUrl, { isSponsored, index });
-          if (!bestMatch || score > bestMatch.score) {
-            const imageUrl = normalizeProductImageUrl($(el).find('img.s-image').attr('src'));
-            bestMatch = { listingId: asin, listingUrl: candidateUrl, pageTitle: title || null, imageUrl, score };
-          }
+        if (!title || title.length < 4) return;
+        const candidateUrl = `https://www.amazon.in/dp/${asin}`;
+        const isSponsored =
+          $(el).hasClass('AdHolder') ||
+          $(el).find('.puis-sponsored-label-text, [data-component-type="sp-sponsored-result"], [aria-label*="Sponsored"], span.puis-label-popover-default').length > 0;
+        const score = scoreCandidateMatch(productName, title, candidateUrl, { isSponsored, index });
+        const imageUrl = normalizeProductImageUrl($(el).find('img.s-image').attr('src'));
+        const item = {
+          listingId: asin,
+          listingUrl: candidateUrl,
+          pageTitle: title,
+          imageUrl,
+          platform: 'Amazon',
+          variantHint: extractVariantHint(title),
+          score,
+        };
+
+        const isStrict = matchesCandidateTitle(productName, title, candidateUrl);
+        if (isStrict) {
+          if (!bestMatch || score > bestMatch.score) bestMatch = item;
+        }
+        if (!isSponsored && (isStrict || isLooseCandidateMatch(productName, title, candidateUrl))) {
+          tentative.push({ ...item, _strict: isStrict });
         }
       });
-      return bestMatch;
+      const alternatives = tentative
+        .filter((item) => !bestMatch || item.listingId !== bestMatch.listingId)
+        .sort((a, b) => Number(b._strict) - Number(a._strict) || b.score - a.score)
+        .slice(0, 6)
+        .map(({ _strict, ...rest }) => rest);
+      return { candidate: bestMatch, tentative: alternatives };
     };
 
     const parseAmazonSearchItem = (item) => {
@@ -2050,18 +2189,26 @@ async function scrapeAmazonPlatform(productName) {
       if (isDisallowedReviewSourceUrl(decoded)) return null;
       const clean = canonicalizeAmazonUrl(decoded, productName);
       const asin = extractAmazonAsin(clean);
-      if (asin && matchesCandidateTitle(productName, item.title, clean)) {
-        return {
-          listingId: asin,
-          listingUrl: `https://www.amazon.in/dp/${asin}`,
-          pageTitle: cleanListingTitle(item.title) || null,
-          score: scoreCandidateMatch(productName, item.title, clean),
-        };
+      if (!asin) return null;
+      const cleanTitle = cleanListingTitle(item.title) || null;
+      const entry = {
+        listingId: asin,
+        listingUrl: `https://www.amazon.in/dp/${asin}`,
+        pageTitle: cleanTitle,
+        platform: 'Amazon',
+        variantHint: cleanTitle ? extractVariantHint(cleanTitle) : null,
+        score: scoreCandidateMatch(productName, item.title, decoded),
+      };
+      if (matchesCandidateTitle(productName, item.title, decoded)) {
+        return { candidate: entry };
+      }
+      if (cleanTitle && isLooseCandidateMatch(productName, item.title, decoded)) {
+        return { tentativeItem: entry };
       }
       return null;
     };
 
-    const altSearchTerms = /\bmi\b/i.test(searchTerms) ? searchTerms.replace(/\bmi\b/gi, 'xiaomi') : null;
+    const altSearchTerms = expandAlternateSearchTerms(searchTerms);
     const discovery = await discoverStoreCandidate({
       searchUrl: searchFallbackUrl,
       ddgQuery: `site:amazon.in ${searchTerms}`,
@@ -2072,6 +2219,7 @@ async function scrapeAmazonPlatform(productName) {
       label: 'Amazon',
     });
 
+    meta.tentativeProducts = discovery.tentative || [];
     if (discovery.candidate) {
       meta.hasVerifiedListing = true;
       meta.listingId = discovery.candidate.listingId;
@@ -2173,6 +2321,7 @@ async function scrapeFlipkartPlatform(productName) {
       const $ = cheerio.load(html);
       const fkLinks = $('a[href*="/p/"]');
       let bestMatch = null;
+      const looseByPid = new Map();
       fkLinks.each((index, el) => {
         const href = $(el).attr('href');
         const cardContainer = $(el).closest('[data-id], div.cPHDOP, div._1AtVbE, div._75nlfW, div.tUxRFH');
@@ -2191,18 +2340,39 @@ async function scrapeFlipkartPlatform(productName) {
         const fullHref = href.startsWith('http') ? href : `https://www.flipkart.com${href}`;
         const clean = canonicalizeFlipkartUrl(fullHref, productName);
         const pid = extractFlipkartPid(clean);
-        if (clean.includes('/p/') && pid && matchesCandidateTitle(productName, title, clean)) {
-          const score = scoreCandidateMatch(productName, title, clean, { index });
-          if (!bestMatch || score > bestMatch.score) {
-            const cardImg = normalizeProductImageUrl(
-              cardContainer.find('img.DByuf4, img._396cs4, img._2r_T1I, img').first().attr('src') ||
-              $(el).find('img').first().attr('src')
-            );
-            bestMatch = { listingId: pid, listingUrl: clean, pageTitle: title || null, imageUrl: cardImg, score };
+        if (!clean.includes('/p/') || !pid) return;
+        const score = scoreCandidateMatch(productName, title, clean, { index });
+        const cardImg = normalizeProductImageUrl(
+          cardContainer.find('img.DByuf4, img._396cs4, img._2r_T1I, img').first().attr('src') ||
+          $(el).find('img').first().attr('src')
+        );
+        const entry = {
+          listingId: pid,
+          listingUrl: clean,
+          pageTitle: title,
+          imageUrl: cardImg,
+          platform: 'Flipkart',
+          variantHint: extractVariantHint(title),
+          score,
+        };
+        const isStrict = matchesCandidateTitle(productName, title, clean);
+        if (isStrict) {
+          if (!bestMatch || score > bestMatch.score) bestMatch = entry;
+        }
+        if (isStrict || isLooseCandidateMatch(productName, title, clean)) {
+          const candidateEntry = { ...entry, _strict: isStrict };
+          const prev = looseByPid.get(pid);
+          if (!prev || Number(candidateEntry._strict) > Number(prev._strict) || score > prev.score) {
+            looseByPid.set(pid, candidateEntry);
           }
         }
       });
-      return bestMatch;
+      const tentative = [...looseByPid.values()]
+        .filter((item) => !bestMatch || item.listingId !== bestMatch.listingId)
+        .sort((a, b) => Number(b._strict) - Number(a._strict) || b.score - a.score)
+        .slice(0, 6)
+        .map(({ _strict, ...rest }) => rest);
+      return { candidate: bestMatch, tentative };
     };
 
     const parseFlipkartSearchItem = (item) => {
@@ -2210,18 +2380,26 @@ async function scrapeFlipkartPlatform(productName) {
       if (isDisallowedReviewSourceUrl(decoded)) return null;
       const clean = canonicalizeFlipkartUrl(decoded, productName);
       const pid = extractFlipkartPid(clean);
-      if (clean.includes('/p/') && pid && matchesCandidateTitle(productName, item.title, clean)) {
-        return {
-          listingId: pid,
-          listingUrl: clean,
-          pageTitle: cleanListingTitle(item.title) || null,
-          score: scoreCandidateMatch(productName, item.title, clean),
-        };
+      if (!clean.includes('/p/') || !pid) return null;
+      const cleanTitle = cleanListingTitle(item.title) || null;
+      const entry = {
+        listingId: pid,
+        listingUrl: clean,
+        pageTitle: cleanTitle,
+        platform: 'Flipkart',
+        variantHint: cleanTitle ? extractVariantHint(cleanTitle) : null,
+        score: scoreCandidateMatch(productName, item.title, clean),
+      };
+      if (matchesCandidateTitle(productName, item.title, clean)) {
+        return { candidate: entry };
+      }
+      if (cleanTitle && isLooseCandidateMatch(productName, item.title, clean)) {
+        return { tentativeItem: entry };
       }
       return null;
     };
 
-    const altSearchTerms = /\bmi\b/i.test(searchTerms) ? searchTerms.replace(/\bmi\b/gi, 'xiaomi') : null;
+    const altSearchTerms = expandAlternateSearchTerms(searchTerms);
     const discovery = await discoverStoreCandidate({
       searchUrl: searchFallbackUrl,
       ddgQuery: `site:flipkart.com ${searchTerms}`,
@@ -2232,6 +2410,7 @@ async function scrapeFlipkartPlatform(productName) {
       label: 'Flipkart',
     });
 
+    meta.tentativeProducts = discovery.tentative || [];
     if (discovery.candidate) {
       meta.hasVerifiedListing = true;
       meta.listingId = discovery.candidate.listingId;

@@ -71,7 +71,7 @@ async function searchProduct(req, res) {
 
     console.log(`Searching for reviews of ${productName}`);
 
-    const fetchWithTimeout = async (fn, name, label, fallbackValue, timeout = 35000) => {
+    const fetchWithTimeout = async (fn, name, label, fallbackValue, timeout = 45000) => {
       let timer;
       const timeoutPromise = new Promise((resolve) => {
         timer = setTimeout(() => {
@@ -126,6 +126,14 @@ async function searchProduct(req, res) {
       ...(flipkartData.meta?.galleryImages || []),
       ...(amazonData.meta?.galleryImages || []),
     ];
+    const tentativeProducts = [
+      ...(amazonData.meta?.tentativeProducts || []),
+      ...(flipkartData.meta?.tentativeProducts || []),
+    ];
+    const excludeListingIds = [
+      amazonData.meta?.listingId,
+      flipkartData.meta?.listingId,
+    ].filter(Boolean);
 
     const prelimPayload = buildAnalysisResponse({
       name: productName,
@@ -134,6 +142,8 @@ async function searchProduct(req, res) {
       sources: [],
       extraSkippedNonEnglish,
       galleryImages,
+      tentativeProducts,
+      excludeListingIds,
     });
 
     const sources = [

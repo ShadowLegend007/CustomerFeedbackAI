@@ -55,6 +55,7 @@ export default function AnalyzePage() {
   const [modalBaseSize, setModalBaseSize] = useState(null);
   const [galleryFilter, setGalleryFilter] = useState('ALL');
   const [brokenGalleryUrls, setBrokenGalleryUrls] = useState({});
+  const [showVariants, setShowVariants] = useState(false);
   const imageDialogRef = useRef(null);
   const backdropPressOutsideRef = useRef(false);
 
@@ -73,6 +74,7 @@ export default function AnalyzePage() {
     setModalBaseSize(null);
     setGalleryFilter('ALL');
     setBrokenGalleryUrls({});
+    setShowVariants(false);
   };
 
   useEffect(() => {
@@ -110,7 +112,7 @@ export default function AnalyzePage() {
 
   const fetchAnalysis = async (endpointUrl, options = {}, fallbackMsg = 'Failed to fetch results') => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45000);
+    const timer = setTimeout(() => controller.abort(), 55000);
     try {
       const res = await fetch(endpointUrl, { ...options, signal: controller.signal });
       let data = null;
@@ -125,7 +127,7 @@ export default function AnalyzePage() {
       return data;
     } catch (err) {
       if (err?.name === 'AbortError') {
-        throw new Error('Request timed out after 45s while querying storefronts. Please retry.');
+        throw new Error('Request timed out after 55s while querying storefronts. Please retry.');
       }
       if (err instanceof TypeError || /failed to fetch|networkerror/i.test(err?.message || '')) {
         setBackendIssue(true);
@@ -136,6 +138,34 @@ export default function AnalyzePage() {
       throw err;
     } finally {
       clearTimeout(timer);
+    }
+  };
+
+  const analyzeDirectUrl = async (url, displayLabel = '') => {
+    if (!url) return;
+    setValidationError('');
+    setCurrentSearchTerm(displayLabel || url);
+    setProductUrl(url);
+    setLoading(true);
+    resetReportState();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    try {
+      const data = await fetchAnalysis(
+        `${getApiBaseUrl()}/url`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ productUrl: url }),
+        },
+        'Failed to process URL'
+      );
+      setAnalysisData(data);
+    } catch (err) {
+      console.error('URL search error:', err);
+      setError(err.message || 'Failed to analyze product URL. Please try again later.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -182,28 +212,7 @@ export default function AnalyzePage() {
       return;
     }
 
-    setValidationError('');
-    setCurrentSearchTerm(url);
-    setLoading(true);
-    resetReportState();
-
-    try {
-      const data = await fetchAnalysis(
-        `${getApiBaseUrl()}/url`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ productUrl: url }),
-        },
-        'Failed to process URL'
-      );
-      setAnalysisData(data);
-    } catch (err) {
-      console.error('URL search error:', err);
-      setError(err.message || 'Failed to analyze product URL. Please try again later.');
-    } finally {
-      setLoading(false);
-    }
+    await analyzeDirectUrl(url, url);
   };
 
   const handleReset = () => {
@@ -239,6 +248,60 @@ export default function AnalyzePage() {
   const analysis = analysisData?.analysis;
   const reviews = analysisData?.reviews || [];
   const sources = analysisData?.sources || [];
+  const tentativeProducts = analysisData?.tentativeProducts || [];
+
+  const renderTentativeGrid = () => {
+    if (!tentativeProducts.length) return null;
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-space-sm mt-space-xs">
+        {tentativeProducts.map((item, idx) => (
+          <div
+            key={`${item.listingId || item.url}-${idx}`}
+            className="border-[1.5px] border-primary bg-surface-container-lowest p-space-sm flex items-center justify-between gap-space-sm shadow-[3px_3px_0px_#1d1b19]"
+          >
+            <div className="flex items-center gap-space-sm min-w-0">
+              {item.imageUrl && (
+                <div className="w-12 h-12 shrink-0 border border-outline-variant bg-surface p-0.5 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={item.imageUrl}
+                    alt={item.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.parentElement.style.display = 'none';
+                    }}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 mb-1 font-label-sm text-[10px] uppercase">
+                  <span className="px-1 bg-primary text-primary-fixed font-bold">
+                    {item.platform || 'STORE'}
+                  </span>
+                  {item.variantHint && (
+                    <span className="px-1 bg-secondary-container text-primary font-bold border border-primary">
+                      {item.variantHint}
+                    </span>
+                  )}
+                </div>
+                <p className="font-body-md text-[13px] leading-snug text-primary font-semibold m-0 line-clamp-2">
+                  {item.title}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => analyzeDirectUrl(item.url, item.title)}
+              className="px-2.5 py-1.5 bg-secondary-container text-primary border border-primary font-label-sm text-label-sm font-bold uppercase tracking-wider hover:bg-secondary-fixed cursor-pointer shrink-0"
+            >
+              SELECT →
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   const isInsufficientReviews =
     analysisData?.status === 'insufficient_reviews' ||
@@ -676,6 +739,22 @@ export default function AnalyzePage() {
                 )}
               </div>
             </div>
+            {!isInsufficientReviews && tentativeProducts.length > 0 && (
+              <div className="border border-outline-variant bg-surface-container-low p-space-sm">
+                <button
+                  type="button"
+                  aria-expanded={showVariants}
+                  onClick={() => setShowVariants((v) => !v)}
+                  className="w-full flex flex-wrap items-center justify-between gap-2 text-left font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold cursor-pointer"
+                >
+                  <span>
+                    OTHER MATCHING SIZES / YEARS / VARIANTS DETECTED [ {tentativeProducts.length} ]
+                  </span>
+                  <span>{showVariants ? 'HIDE ↑' : 'SWITCH VARIANT ↓'}</span>
+                </button>
+                {showVariants && renderTentativeGrid()}
+              </div>
+            )}
           </section>
 
           {/* QUARANTINE NOTICE WHEN INSUFFICIENT REVIEWS */}
@@ -707,6 +786,14 @@ export default function AnalyzePage() {
                   ? 'TIP: STOREFRONT BOT PROTECTION OR REQUEST TIMEOUTS OCCURRED FROM SERVER HOST. TRY [SEARCH BY URL] WITH A DIRECT AMAZON OR FLIPKART PRODUCT LINK.'
                   : 'TIP: TRY AN EXACT RELEASED MODEL NAME OR USE [SEARCH BY URL] WITH A DIRECT STOREFRONT LISTING LINK.'}
               </p>
+              {tentativeProducts.length > 0 && (
+                <div className="pt-space-sm border-t border-[#C22E19]/40">
+                  <span className="font-label-sm text-label-sm font-bold text-primary uppercase tracking-wider block mb-2">
+                    TENTATIVE SIMILAR LISTINGS FOUND — SELECT EXACT PRODUCT VARIANT TO ANALYZE:
+                  </span>
+                  {renderTentativeGrid()}
+                </div>
+              )}
             </section>
           ) : (
             /* SECTION 3: VERDICT & SUMMARY */

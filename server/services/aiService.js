@@ -61,6 +61,45 @@ function collectReviewImagesGallery(verifiedReviews = [], galleryImages = [], ma
   return result;
 }
 
+function normalizeTentativeProducts(candidates = [], excludeIds = [], maxTotal = 8) {
+  const excluded = new Set(excludeIds.filter(Boolean));
+  const byPlatform = new Map();
+  const seenKeys = new Set();
+
+  for (const item of candidates || []) {
+    if (!item?.listingUrl || !item?.pageTitle && !item?.title) continue;
+    if (item.listingId && excluded.has(item.listingId)) continue;
+    const key = item.listingId || item.listingUrl;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+
+    const platform = item.platform || 'Store';
+    if (!byPlatform.has(platform)) byPlatform.set(platform, []);
+    byPlatform.get(platform).push({
+      title: item.pageTitle || item.title,
+      url: item.listingUrl || item.url,
+      platform,
+      listingId: item.listingId || null,
+      imageUrl: item.imageUrl || null,
+      variantHint: item.variantHint || null,
+    });
+  }
+
+  const buckets = [...byPlatform.values()];
+  const result = [];
+  for (let i = 0; result.length < maxTotal; i++) {
+    let added = false;
+    for (const bucket of buckets) {
+      if (i < bucket.length && result.length < maxTotal) {
+        result.push(bucket[i]);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+  return result;
+}
+
 function buildAnalysisResponse({
   name,
   url,
@@ -69,6 +108,8 @@ function buildAnalysisResponse({
   sources = [],
   extraSkippedNonEnglish = 0,
   galleryImages = [],
+  tentativeProducts = [],
+  excludeListingIds = [],
 }) {
   const { reviews: verifiedReviews, skippedNonEnglish } = filterVerifiedCustomerReviewsWithStats(rawReviews);
   const totalSkippedNonEnglish = skippedNonEnglish + (Number(extraSkippedNonEnglish) || 0);
@@ -88,6 +129,11 @@ function buildAnalysisResponse({
   const reviewImages = hasSufficient
     ? collectReviewImagesGallery(verifiedReviews, galleryImages)
     : [];
+  const normalizedTentative = normalizeTentativeProducts(
+    tentativeProducts,
+    hasSufficient ? excludeListingIds : [],
+    hasSufficient ? 6 : 8
+  );
 
   return {
     status,
@@ -97,6 +143,7 @@ function buildAnalysisResponse({
     ...(url ? { url } : {}),
     productImage: productImage || null,
     reviewImages,
+    tentativeProducts: normalizedTentative,
     reviews: verifiedReviews,
     platformCounts,
     sources,
